@@ -1,0 +1,14 @@
+{
+  "name": "bolkhata",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BolKhata: a voice-first udhaar and sales ledger for kirana shops, in Hindi, Marathi and English.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

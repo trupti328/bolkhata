@@ -1,0 +1,2 @@
+# Judges run this on Linux. Keep line endings LF so Docker and Node behave the same everywhere.
+* text=auto eol=lf
