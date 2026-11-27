@@ -76,7 +76,8 @@ const WHO = keySet(['kiska', 'kiske', 'kiski', 'konache', 'kunache', 'kunacha', 
 const CORRECTION = keySet(['pichla', 'pichhla', 'pichli', 'pichhli', 'pichle', 'pichhle', 'last', 'aakhri', 'akhri', 'magcha', 'maghcha',
   'galat', 'galti', 'chuk', 'chukla', 'chukicha', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
 const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 'theek', 'thik', 'sahi', 'ho', 'hoy', 'hoi', 'barobar',
-  'bilkul', 'yes', 'yeah', 'yup', 'ok', 'okay', 'save', 'likh', 'likho', 'chalega', 'done', 'correct', 'right', 'achha', 'accha', 'hmm', 'hm']);
+  'bilkul', 'yes', 'yeah', 'yup', 'ok', 'okay', 'save', 'likh', 'likho', 'chalega', 'done', 'correct', 'right', 'achha', 'accha']);
+// Not in YES on purpose: "hmm" is someone thinking, not agreeing, and must never save an entry.
 const NO = keySet(['nahi', 'nahin', 'nai', 'na', 'naa', 'nako', 'galat', 'ruko', 'ruk', 'cancel', 'mat', 'no', 'nope', 'wrong', 'chukicha', 'chuk', 'thamb']);
 const CONNECT = keySet(['ka', 'ki', 'ke', 'chi', 'cha', 'che', 'chya', 'of', 'vala', 'vali', 'vale', 'wala', 'wali', 'wale']);
 const PARTICLES = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'kade', 'ji', 'jine', 'chya']);
@@ -263,7 +264,7 @@ function findNewName(tokens, tags) {
 
 // ---------- quantities ----------
 
-function toQuantity(value, spokenUnit, item) {
+export function toQuantity(value, spokenUnit, item) {
   let factor = 1;
   if (spokenUnit && item && spokenUnit !== item.unit) {
     if (spokenUnit === 'g' && item.unit === 'kg') factor = 1 / 1000;
@@ -353,20 +354,23 @@ function readMoney(tokens, tags, consumed) {
 
 // ---------- intent ----------
 
+// Which language to reply in, and whether the sentence made that clear.
+// When it is unclear (a bare name and a number), the app uses the chosen UI language.
 function detectLang(text, keys) {
-  if ([...keys].some((k) => MARATHI.has(k))) return 'mr';
-  if (hasDevanagari(text)) return 'hi';
+  if ([...keys].some((k) => MARATHI.has(k))) return { lang: 'mr', sure: true };
+  if (hasDevanagari(text)) return { lang: 'hi', sure: true };
   const english = [...keys].filter((k) => ENGLISH.has(k)).length;
   const hindi = [...keys].filter((k) => HINDI_GLUE.has(k)).length;
-  return english > hindi ? 'en' : 'hi';
+  return { lang: english > hindi ? 'en' : 'hi', sure: english + hindi > 0 };
 }
 
 export function parseUtterance(text, state) {
   const tokens = tokenize(text);
   const keys = new Set(tokens.map((t) => t.key));
   const has = (set) => [...keys].some((k) => set.has(k));
+  const { lang, sure } = detectLang(text, keys);
   const result = {
-    intent: 'unknown', lang: detectLang(text, keys), text: tokens.map((t) => t.raw).join(' '),
+    intent: 'unknown', lang, langSure: sure, text: tokens.map((t) => t.raw).join(' '),
     customer: null, lines: [], paidMode: null, paid: null, amount: null, cost: null, correction: null, missing: [],
   };
   if (!tokens.length) return result;
@@ -482,7 +486,8 @@ export function parseYesNo(text) {
   const keys = tokens.map((t) => t.key);
   const hasDetails = tokens.some((t) => /\d/.test(t.key) || NUMBERS.has(t.key) || FRACTIONS.has(t.key) || UNITS.has(t.key));
   if (keys.some((k) => NO.has(k))) return { answer: 'no', hasDetails };
-  if (keys.length && keys.length <= 5 && keys.some((k) => YES.has(k))) return { answer: 'yes', hasDetails };
+  // A yes must be short and must not be a question ("theek hai kya?").
+  if (keys.length && keys.length <= 5 && keys.some((k) => YES.has(k)) && !keys.some((k) => QUESTION.has(k))) return { answer: 'yes', hasDetails };
   return { answer: null, hasDetails };
 }
 
@@ -526,6 +531,19 @@ export function parseQuantityAnswer(text, item) {
     if (n) return toQuantity(n.value, UNITS.get(tokens[n.end]?.key) || null, item);
   }
   return null;
+}
+
+// Does the text contain a number? A lone "do" does not count ("likh do").
+export function hasNumber(text) {
+  return tokenize(text).some((t) => /^\d/.test(t.key) || FRACTIONS.has(t.key) || (NUMBERS.has(t.key) && t.key !== 'do'));
+}
+
+// "Imran" or "Imran ke naam" as an answer to "whose name?" -> "Imran".
+export function isNewName(text) {
+  const skip = keySet(['ke', 'ka', 'ki', 'naam', 'nam', 'par', 'pe', 'ji', 'likho', 'likh', 'do', 'nave', 'navavar', 'naye', 'grahak']);
+  const words = tokenize(text).filter((t) => !skip.has(t.key));
+  if (!words.length || words.length > 2 || words.some((t) => isVocabulary(t, null) || t.key.length < 3)) return null;
+  return words.map((t) => capitalise(t.raw)).join(' ');
 }
 
 // "cheeni" -> the item id, if the answer names a known item.

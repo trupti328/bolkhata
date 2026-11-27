@@ -1,0 +1,362 @@
+// The conversation: what the shopkeeper said -> one short question, a read-back,
+// or an answer. Pure functions, no browser code, so every flow is tested in Node.
+//
+//   respond(state, pending, text) -> { state, pending, say, saved?, cancelled?, show? }
+//
+// `pending` is null when nothing is in progress. Otherwise it is either
+//   { kind: 'ask', slot, req, questions, question }  waiting for one missing thing, or
+//   { kind: 'confirm', req, draft, questions }        waiting for "haan" / "nahi".
+// `req` is everything known so far about the entry. Nothing is saved until "haan".
+
+import * as L from './ledger.js';
+import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName } from './parser.js';
+import { tokenize, phoneticKey } from './text.js';
+import { replies } from './replies.js';
+import { money, qty, itemName, UNIT_LABEL } from './format.js';
+
+export const MAX_QUESTIONS = 2;
+const CANCEL = new Set(['cancel', 'radd', 'rehne', 'rahne', 'chhodo', 'chodo', 'chod', 'band', 'stop', 'jaane'].map(phoneticKey));
+const DIMENSION = { kg: 'mass', g: 'mass', litre: 'volume', ml: 'volume', piece: 'count', dozen: 'count', packet: 'count' };
+
+const result = (state, pending, say, extra = {}) => ({ state, pending, say, ...extra });
+const itemOf = (state, id) => L.findItem(state, id);
+const nameOf = (state, id) => L.findCustomer(state, id)?.name || '';
+const rupees = (paise) => paise / 100;
+
+export function respond(state, pending, text, { now = new Date(), lang = 'hi' } = {}) {
+  const heard = String(text || '').trim();
+  if (!pending) return start(state, heard, now, lang);
+  const R = replies(pending.req.lang);
+  if (tokenize(heard).some((t) => CANCEL.has(t.key))) return result(state, null, R.cancelled, { cancelled: true });
+  return pending.kind === 'ask' ? answer(state, pending, heard, now) : confirmTurn(state, pending, heard, now);
+}
+
+// ---------- a new sentence ----------
+
+function start(state, heard, now, uiLang) {
+  const p = parseUtterance(heard, state);
+  const lang = p.langSure ? p.lang : uiLang;
+  const R = replies(lang);
+  const base = { intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, heard, lang };
+
+  switch (p.intent) {
+    case 'sale':
+    case 'payment':
+    case 'stock_in':
+    case 'ask_balance':
+      return advance(state, base, 0, now);
+    case 'correct_last':
+      return startCorrection(state, base, now);
+    case 'ask_today':
+      return result(state, null, R.today(stats(state, now)), { show: { view: 'today' } });
+    case 'ask_day_summary':
+      return result(state, null, R.daySummary(stats(state, now)), { show: { view: 'today' } });
+    case 'ask_low_stock': {
+      const list = L.lowStock(state).map(({ item, q }) => `${itemName(item, lang)} ${qty(q, item.unit, lang)}`).join(', ');
+      return result(state, null, R.lowStock(list), { show: { view: 'stock' } });
+    }
+    case 'ask_reorder': {
+      const list = L.reorderList(state).map(({ item, order }) => `${itemName(item, lang)} ${qty(order, item.unit, lang)}`).join(', ');
+      return result(state, null, R.reorder(list), { show: { view: 'stock' } });
+    }
+    case 'ask_top_item': {
+      const top = L.topItems(state, now)[0];
+      return result(state, null, top ? R.topItem(itemName(top.item, lang), money(top.amount)) : R.topItem(null), { show: { view: 'today' } });
+    }
+    case 'ask_top_debtor': {
+      const top = L.topDebtors(state)[0];
+      return result(state, null, top ? R.topDebtor(top.customer.name, money(top.paise)) : R.topDebtor(null), { show: { view: 'customers', customerId: top?.customer.id } });
+    }
+    case 'ask_price': {
+      const item = itemOf(state, p.lines[0].itemId);
+      return result(state, null, R.price(itemName(item, lang), money(item.price), UNIT_LABEL[item.unit][lang]));
+    }
+    default:
+      return result(state, null, R.notUnderstood, { notUnderstood: true });
+  }
+}
+
+function stats(state, now) {
+  const s = L.dayStats(state, now);
+  return { ...s, sales: money(s.sales), cash: money(s.cash), newUdhaar: money(s.newUdhaar) };
+}
+
+// ---------- move an entry forward: ask the next missing thing, or read it back ----------
+
+function advance(state, req, questions, now) {
+  const R = replies(req.lang);
+  const ask = (slot, question, extra = {}) => {
+    if (questions >= MAX_QUESTIONS) return toCard(state, req);
+    return result(state, { kind: 'ask', slot, req, questions: questions + 1, question, ...extra }, question);
+  };
+
+  if (req.customer?.status === 'ambiguous') {
+    return ask('customer_choice', R.askWhich(req.customer.ids.map((id) => nameOf(state, id))), { candidates: req.customer.ids });
+  }
+
+  if (req.intent === 'ask_balance') {
+    if (!req.customer) return ask('customer', R.askWhose);
+    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(req.customer.name));
+    const id = req.customer.id;
+    return result(state, null, R.balance(nameOf(state, id), rupees(L.balanceOf(state, id))), { show: { view: 'customers', customerId: id } });
+  }
+
+  if (req.intent === 'sale') {
+    const orphan = req.lines.findIndex((l) => !l.itemId);
+    if (orphan >= 0) {
+      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(req.lines[orphan].spoken), { unknownItem: true });
+      return ask('item', R.askItem, { lineIndex: orphan });
+    }
+    const noQty = req.lines.findIndex((l) => l.q == null && l.amount == null);
+    if (noQty >= 0) return ask('quantity', R.askQuantity(itemName(itemOf(state, req.lines[noQty].itemId), req.lang)), { lineIndex: noQty });
+    if (!req.paidMode) {
+      // Udhaar needs a name. With no customer named, the sale can only be cash.
+      if (!req.customer) req = { ...req, paidMode: 'all', cash: true };
+      else return ask('paid', R.askPaid);
+    }
+  } else if (req.intent === 'payment') {
+    if (!req.customer) return ask('customer', R.askWhoPaid);
+    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(req.customer.name));
+    if (req.amount == null) return ask('amount', R.askAmount);
+  } else if (req.intent === 'stock_in') {
+    const noQty = req.lines.findIndex((l) => l.q == null);
+    if (noQty >= 0) return ask('quantity', R.askQuantity(itemName(itemOf(state, req.lines[noQty].itemId), req.lang)), { lineIndex: noQty });
+  }
+
+  let built;
+  try {
+    built = buildDraft(state, req);
+  } catch (err) {
+    if (err.code === 'paid_more_than_total') return ask('paid', R.paidTooMuch(money(err.detail.paid), money(err.detail.total)));
+    if (err.code === 'udhaar_needs_customer') return ask('customer', R.askUdhaarName);
+    throw err;
+  }
+  const body = readBack(built.state, req, built.draft);
+  return result(state, { kind: 'confirm', req, draft: built.draft, questions: 0 }, `${req.correctionOf ? R.correction(body) : body} ${R.confirm}`);
+}
+
+// Price the entry. A new customer is added to a copy of the shop only, so
+// nothing exists for real until the shopkeeper says "haan".
+export function buildDraft(state, req) {
+  let s = state;
+  let customerId = null;
+  if (req.customer?.status === 'matched') customerId = req.customer.id;
+  else if (req.customer?.status === 'new') {
+    const added = L.addCustomer(s, { name: req.customer.name });
+    s = added.state;
+    customerId = added.id;
+  }
+  if (req.intent === 'remove') return { state: s, draft: null };
+  if (req.intent === 'sale') {
+    const lines = req.lines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount } : { itemId: l.itemId, q: l.q }));
+    const paid = req.paidMode === 'all' ? 'all' : req.paidMode === 'none' ? 0 : req.paid;
+    return { state: s, draft: L.quoteSale(s, { customerId, lines, paid }) };
+  }
+  if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount }) };
+  if (req.intent === 'stock_in') return { state: s, draft: L.quoteStockIn(s, { lines: req.lines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost }) };
+  throw new L.LedgerError('cannot_build', req.intent);
+}
+
+function lineText(state, lines, lang) {
+  return lines.map((l) => {
+    const item = itemOf(state, l.itemId);
+    return `${itemName(item, lang)} ${qty(l.q, item.unit, lang)}`;
+  }).join(', ');
+}
+
+function readBack(s, req, draft) {
+  const R = replies(req.lang);
+  if (draft.type === 'sale') {
+    return R.sale({
+      name: draft.customerId ? nameOf(s, draft.customerId) : '',
+      newName: req.customer?.status === 'new' ? req.customer.name : '',
+      lines: lineText(s, draft.lines, req.lang),
+      total: money(draft.total), paid: money(draft.paid), udhaar: money(draft.udhaar),
+      raw: { paid: draft.paid, udhaar: draft.udhaar },
+      cash: !draft.customerId,
+    });
+  }
+  if (draft.type === 'payment') {
+    const owed = L.balanceOf(s, draft.customerId);
+    return R.payment({
+      name: nameOf(s, draft.customerId), amount: money(draft.amount), after: money(owed - draft.amount),
+      owed: money(Math.max(owed, 0)), advance: draft.advance ? money(draft.advance) : '',
+    });
+  }
+  return R.stock({ lines: lineText(s, draft.lines, req.lang), cost: draft.cost ? money(draft.cost) : '' });
+}
+
+// Too many questions: stop asking and show the editable card instead.
+function toCard(state, req) {
+  let draft = null;
+  try { draft = buildDraft(state, req).draft; } catch { /* incomplete: the card shows what is missing */ }
+  return result(state, { kind: 'confirm', req, draft, questions: 0, card: true }, replies(req.lang).tooManyQuestions, { card: true });
+}
+
+// ---------- answers to one question ----------
+
+function setLine(req, index, patch) {
+  return { ...req, lines: req.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) };
+}
+
+function answer(state, pending, heard, now) {
+  const { req, slot } = pending;
+  const R = replies(req.lang);
+  let next = null;
+
+  if (slot === 'customer_choice') {
+    const id = pickCustomer(heard, state, pending.candidates);
+    if (id) next = { ...req, customer: { status: 'matched', id } };
+  } else if (slot === 'customer') {
+    const p = parseUtterance(heard, state);
+    if (p.customer?.status === 'matched' || p.customer?.status === 'ambiguous') next = { ...req, customer: p.customer };
+    else if (isNewName(heard)) next = { ...req, customer: { status: 'new', name: isNewName(heard) } };
+  } else if (slot === 'quantity') {
+    const q = parseQuantityAnswer(heard, itemOf(state, req.lines[pending.lineIndex].itemId));
+    if (q) next = setLine(req, pending.lineIndex, { q, amount: null });
+  } else if (slot === 'item') {
+    const itemId = parseItemAnswer(heard, state);
+    if (itemId) {
+      const line = req.lines[pending.lineIndex];
+      const q = line.q == null ? null : toQuantity(line.q / L.Q, line.unit, itemOf(state, itemId));
+      next = setLine(req, pending.lineIndex, { itemId, q });
+    }
+  } else if (slot === 'paid') {
+    const a = parseAmountAnswer(heard);
+    if (a === 'all') next = { ...req, paidMode: 'all' };
+    else if (a === 0) next = { ...req, paidMode: 'none', paid: 0 };
+    else if (typeof a === 'number') next = { ...req, paidMode: 'amount', paid: a };
+  } else if (slot === 'amount') {
+    const a = parseAmountAnswer(heard);
+    if (typeof a === 'number' && a > 0) next = { ...req, amount: a };
+  } else if (slot === 'which_line') {
+    const itemId = parseItemAnswer(heard, state);
+    const index = req.lines.findIndex((l) => l.itemId === itemId);
+    if (index >= 0) next = setLine(req, index, { q: toQuantity(pending.detail.q / L.Q, pending.detail.unit, itemOf(state, itemId)), amount: null });
+  } else if (slot === 'fix') {
+    const fixed = applyDetails(state, req, heard);
+    if (fixed.req) next = fixed.req;
+  }
+
+  if (next) return advance(state, next, pending.questions, now);
+  if (pending.questions >= MAX_QUESTIONS) return toCard(state, req);
+  return result(state, { ...pending, questions: pending.questions + 1 }, `${R.notUnderstood} ${pending.question}`);
+}
+
+// ---------- "haan" / "nahi" / a correction ----------
+
+function confirmTurn(state, pending, heard, now) {
+  const R = replies(pending.req.lang);
+  const yn = parseYesNo(heard);
+  if (yn.answer === 'yes' && !yn.hasDetails) {
+    if (!pending.draft && pending.req.intent !== 'remove') return result(state, pending, R.tooManyQuestions, { card: true });
+    return commit(state, pending, now);
+  }
+
+  if (pending.req.intent !== 'remove') {
+    const fixed = applyDetails(state, pending.req, heard);
+    if (fixed.req) return advance(state, fixed.req, 0, now);
+    if (fixed.ask) {
+      return result(state, { kind: 'ask', slot: 'which_line', req: pending.req, detail: fixed.ask, questions: 1, question: R.askWhichLine }, R.askWhichLine);
+    }
+  }
+
+  if (yn.answer === 'no') {
+    if (pending.rejected || pending.req.intent === 'remove') return result(state, null, R.cancelled, { cancelled: true });
+    return result(state, { ...pending, rejected: true }, R.whatToFix);
+  }
+  if (pending.questions >= 1) return result(state, { ...pending, idle: true }, R.keepUnsaved);
+  return result(state, { ...pending, questions: pending.questions + 1 }, R.askYesNo);
+}
+
+// Apply "teen kilo", "cheeni teen kilo thi", "300 diye" to an entry being read back.
+export function applyDetails(state, req, text) {
+  const p = parseUtterance(text, state);
+  const lines = p.intent === 'correct_last' ? p.correction.lines : p.lines;
+  let amount = p.intent === 'correct_last' ? p.correction.paid : (p.paid ?? p.amount ?? p.cost);
+  if (amount == null && !lines.length && hasNumber(text)) {
+    const a = parseAmountAnswer(text);
+    if (typeof a === 'number' && a > 0) amount = a;
+  }
+  if (!lines.length && amount == null) return {};
+
+  let next = { ...req, lines: (req.lines || []).map((l) => ({ ...l })) };
+  for (const l of lines) {
+    if (l.itemId) {
+      const index = next.lines.findIndex((x) => x.itemId === l.itemId);
+      if (index >= 0) next.lines[index] = { ...next.lines[index], q: l.q ?? next.lines[index].q, amount: l.q != null ? null : l.amount ?? next.lines[index].amount };
+      else if (req.intent !== 'payment') next.lines.push({ ...l });
+    } else if (l.q != null) {
+      const fits = next.lines.map((x, i) => [x, i]).filter(([x]) => !l.unit || DIMENSION[itemOf(state, x.itemId)?.unit] === DIMENSION[l.unit]);
+      const target = next.lines.length === 1 ? 0 : fits.length === 1 ? fits[0][1] : -1;
+      if (target < 0) return { ask: l };
+      const item = itemOf(state, next.lines[target].itemId);
+      next.lines[target] = { ...next.lines[target], q: toQuantity(l.q / L.Q, l.unit, item), amount: null };
+    }
+  }
+  if (amount != null) {
+    if (req.intent === 'sale') next = amount === 0 ? { ...next, paidMode: 'none', paid: 0 } : { ...next, paidMode: 'amount', paid: amount };
+    else if (req.intent === 'payment') next.amount = amount;
+    else if (req.intent === 'stock_in') next.cost = amount;
+  }
+  return { req: next };
+}
+
+// ---------- fixing the last saved entry ----------
+
+function entryToReq(state, e) {
+  const customer = e.customerId ? { status: 'matched', id: e.customerId } : null;
+  if (e.type === 'sale') return { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), paidMode: 'amount', paid: e.paid };
+  if (e.type === 'payment') return { intent: 'payment', customer, amount: e.amount, lines: [] };
+  return { intent: 'stock_in', customer: null, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: e.cost };
+}
+
+export function summarise(state, entry, lang) {
+  const who = entry.customerId ? nameOf(state, entry.customerId) : '';
+  if (entry.type === 'payment') return `${who}, ${money(entry.amount)}`;
+  const what = lineText(state, entry.lines, lang);
+  return entry.type === 'sale' ? `${who ? `${who}, ` : ''}${what}, ${money(entry.total)}` : what;
+}
+
+function startCorrection(state, base, now) {
+  const R = replies(base.lang);
+  const last = L.lastCorrectable(state);
+  if (!last) return result(state, null, R.nothingToFix);
+  const p = parseUtterance(base.heard, state);
+  if (p.correction?.remove) {
+    const req = { intent: 'remove', entryId: last.id, lang: base.lang, heard: base.heard, lines: [] };
+    return result(state, { kind: 'confirm', req, draft: null, questions: 0 }, R.remove(summarise(state, last, base.lang)));
+  }
+  const req = { ...entryToReq(state, last), lang: base.lang, heard: base.heard, correctionOf: last.id };
+  const fixed = applyDetails(state, req, base.heard);
+  if (fixed.ask) return result(state, { kind: 'ask', slot: 'which_line', req, detail: fixed.ask, questions: 1, question: R.askWhichLine }, R.askWhichLine);
+  if (!fixed.req) return result(state, { kind: 'ask', slot: 'fix', req, questions: 1, question: R.whatToFix }, R.whatToFix);
+  return advance(state, fixed.req, 0, now);
+}
+
+// ---------- saving ----------
+
+export function commit(state, pending, now = new Date()) {
+  const { req } = pending;
+  const R = replies(req.lang);
+  if (req.intent === 'remove') {
+    const res = L.reverse(state, req.entryId, { now, heard: req.heard });
+    return result(res.state, null, R.removed, { saved: res.entry });
+  }
+  const built = buildDraft(state, req); // priced again against the shop as it is now
+  const res = req.correctionOf
+    ? L.correct(built.state, req.correctionOf, built.draft, { now, heard: req.heard })
+    : L.record(built.state, built.draft, { now, heard: req.heard });
+  const id = res.entry.customerId;
+  const say = id ? `${R.saved} ${R.balance(nameOf(res.state, id), rupees(L.balanceOf(res.state, id)))}` : R.saved;
+  return result(res.state, null, say, { saved: res.entry, show: id ? { view: 'customers', customerId: id } : null });
+}
+
+// The card was edited by hand: price it again.
+export function refresh(state, pending) {
+  try {
+    return { ...pending, draft: buildDraft(state, pending.req).draft, error: null };
+  } catch (err) {
+    return { ...pending, draft: null, error: err.code || 'error' };
+  }
+}

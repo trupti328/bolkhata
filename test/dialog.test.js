@@ -1,0 +1,209 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { respond } from '../public/lib/dialog.js';
+import { buildSampleState } from '../public/lib/seed.js';
+import { Q, balanceOf, stockLevels, isReversed, lastCorrectable } from '../public/lib/ledger.js';
+
+const NOW = new Date(2026, 10, 28, 15, 0, 0);
+const fresh = () => buildSampleState(NOW);
+
+// Say each line in turn, like a shopkeeper would. Returns every reply and the final shop.
+function talk(lines, state = fresh(), lang = 'hi') {
+  let pending = null;
+  const said = [];
+  let last;
+  for (const line of lines) {
+    last = respond(state, pending, line, { now: NOW, lang });
+    state = last.state;
+    pending = last.pending;
+    said.push(last.say);
+  }
+  return { state, pending, said, last };
+}
+
+const owes = (state, name) => balanceOf(state, state.customers.find((c) => c.name === name).id) / 100;
+const stock = (state, key) => stockLevels(state).get(state.items.find((i) => i.key === key).id) / Q;
+
+test('two Rameshes: asks which, reads back 340/300/40, saves only after haan', () => {
+  const t = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta']);
+  assert.equal(t.said[0], 'Ramesh Gupta या Ramesh Yadav?');
+  assert.equal(t.said[1], 'Ramesh Gupta: चीनी 2 किलो, तेल 1 पैकेट। कुल 340, 300 मिले, 40 उधार। सही है?');
+  assert.equal(owes(t.state, 'Ramesh Gupta'), 120, 'nothing saved before haan');
+
+  const done = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta', 'haan']);
+  assert.equal(done.said[2], 'लिख दिया। Ramesh Gupta का 160 रुपये बाकी है।');
+});
+
+test('full flow saves: Gupta 120 -> 160, cheeni 40 -> 38, tel 12 -> 11', () => {
+  const t = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta', 'haan']);
+  assert.equal(t.pending, null);
+  assert.equal(owes(t.state, 'Ramesh Gupta'), 160);
+  assert.equal(stock(t.state, 'cheeni'), 38);
+  assert.equal(stock(t.state, 'tel'), 11);
+});
+
+test('"pichla galat hai, teen kilo tha" after the sale: 385 total, Gupta owes 205', () => {
+  const sold = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta', 'haan']);
+  const original = lastCorrectable(sold.state).id;
+  const t = talk(['Pichla galat hai, teen kilo tha', 'haan'], sold.state);
+  assert.equal(t.said[0], 'पिछली एंट्री हटाकर नई लिखूँ: Ramesh Gupta: चीनी 3 किलो, तेल 1 पैकेट। कुल 385, 300 मिले, 85 उधार। सही है?');
+  assert.equal(owes(t.state, 'Ramesh Gupta'), 205);
+  assert.equal(stock(t.state, 'cheeni'), 37);
+  assert.ok(isReversed(t.state, original));
+});
+
+test('Marathi sale gets a Marathi read-back; "ho" saves it', () => {
+  const t = talk(['Sunilne teen litre doodh ghetla, paise nantar deil', 'ho']);
+  assert.match(t.said[0], /दूध 3 लिटर/);
+  assert.match(t.said[0], /पूर्ण उधारी/);
+  assert.match(t.said[0], /बरोबर आहे का\?/);
+  assert.equal(owes(t.state, 'Sunil Patil'), 180);
+  assert.equal(stock(t.state, 'doodh'), 17);
+});
+
+test('aadha kilo dal + paav kilo chai, sab udhaar -> 170, Sunita 350 -> 520', () => {
+  const t = talk(['Sunita ko aadha kilo dal aur paav kilo chai patti, sab udhaar', 'haan']);
+  assert.match(t.said[0], /आधा किलो/);
+  assert.match(t.said[0], /पाव किलो/);
+  assert.match(t.said[0], /कुल 170/);
+  assert.equal(owes(t.state, 'Sunita Deshmukh'), 520);
+});
+
+test('questions are answered straight away and change nothing', () => {
+  const before = fresh();
+  for (const [q, expected] of [
+    ['Sunita ka kitna baaki hai?', /Sunita Deshmukh का 350 रुपये बाकी है/],
+    ['Aaj kitna becha?', /562/],
+    ['Kaunsa maal khatam hone wala hai?', /आटा 4 किलो, नमक 3 पैकेट|नमक 3 पैकेट, आटा 4 किलो/],
+    ['Kiska sabse zyada udhaar baaki hai?', /Suresh Jain का है, 800/],
+    ['Kya mangwana hai?', /मंगवा लीजिए/],
+    ['cheeni ka daam kya hai', /चीनी 45 रुपये किलो/],
+    ['How much does Sunita owe?', /Sunita Deshmukh owes ₹350/],
+  ]) {
+    const t = talk([q], before);
+    assert.match(t.said[0], expected, q);
+    assert.equal(t.pending, null, q);
+    assert.equal(t.state.entries.length, before.entries.length, q);
+  }
+});
+
+test('"Ramesh ne 200 diye": asks which, then Yadav 500 -> 300', () => {
+  const t = talk(['Ramesh ne 200 diye', 'Yadav', 'haan']);
+  assert.match(t.said[0], /\?$/);
+  assert.match(t.said[1], /300 बाकी रहेगा/);
+  assert.equal(owes(t.state, 'Ramesh Yadav'), 300);
+  assert.equal(owes(t.state, 'Ramesh Gupta'), 120);
+});
+
+test('paying more than owed is read back as an advance', () => {
+  const t = talk(['Ramesh Gupta ne 200 diye']);
+  assert.match(t.said[0], /120 ही बाकी था, 80 एडवांस/);
+});
+
+test('Suresh pays 500: 800 -> 300', () => {
+  const t = talk(['Suresh ne apna 500 rupaye ka udhaar chuka diya', 'haan']);
+  assert.equal(owes(t.state, 'Suresh Jain'), 300);
+});
+
+test('stock in: 20 kg cheeni arrives for 800, stock 40 -> 60, price unchanged', () => {
+  const t = talk(['Bees kilo cheeni aayi, 800 rupaye ki', 'haan']);
+  assert.match(t.said[0], /चीनी 20 किलो आया, 800 रुपये का/);
+  assert.equal(stock(t.state, 'cheeni'), 60);
+  assert.equal(t.state.items.find((i) => i.key === 'cheeni').price, 4500);
+});
+
+test('new customer Imran: offered, created only after haan', () => {
+  const t = talk(['Imran ne ek kilo atta liya, udhaar']);
+  assert.match(t.said[0], /Imran नए ग्राहक हैं/);
+  assert.equal(t.state.customers.some((c) => c.name === 'Imran'), false, 'not created before haan');
+  const done = talk(['Imran ne ek kilo atta liya, udhaar', 'haan']);
+  assert.equal(owes(done.state, 'Imran'), 45);
+  assert.equal(stock(done.state, 'atta'), 3);
+});
+
+test('"Ek kilo" asks which item; no customer means a cash sale', () => {
+  const t = talk(['Ek kilo', 'cheeni', 'haan']);
+  assert.equal(t.said[0], 'कौन सा सामान?');
+  assert.match(t.said[1], /चीनी 1 किलो/);
+  assert.match(t.said[1], /नकद/);
+  assert.equal(stock(t.state, 'cheeni'), 39);
+});
+
+test('no payment said for a named customer: asks, then uses the answer', () => {
+  const t = talk(['Ramesh Yadav ne do kilo chawal liya', 'sau rupaye', 'haan']);
+  assert.equal(t.said[0], 'कितने पैसे दिए?');
+  assert.match(t.said[1], /120, 100 मिले, 20 उधार/);
+  assert.equal(owes(t.state, 'Ramesh Yadav'), 520);
+});
+
+test('"nahi, teen kilo" during the read-back updates and reads back again', () => {
+  const t = talk(['Vikas ne do kilo cheeni li, cash', 'nahi, teen kilo', 'haan']);
+  assert.match(t.said[0], /कुल 90/);
+  assert.match(t.said[1], /चीनी 3 किलो/);
+  assert.match(t.said[1], /कुल 135/);
+  assert.equal(stock(t.state, 'cheeni'), 37);
+});
+
+test('"nahi" asks what to change; a second "nahi" cancels and saves nothing', () => {
+  const before = fresh();
+  const t = talk(['Vikas ne do kilo cheeni li, cash', 'nahi', 'nahi'], before);
+  assert.match(t.said[1], /क्या बदलना है/);
+  assert.equal(t.said[2], 'ठीक है, नहीं लिखा।');
+  assert.equal(t.state.entries.length, before.entries.length);
+});
+
+test('"cancel" in the middle of a question stops cleanly', () => {
+  const t = talk(['Ramesh ne 200 diye', 'cancel']);
+  assert.equal(t.pending, null);
+  assert.ok(t.last.cancelled);
+});
+
+test('paid more than the bill: asks again instead of guessing', () => {
+  const t = talk(['Vikas ne ek kilo cheeni li, 100 diye', '45', 'haan']);
+  assert.match(t.said[0], /100 बोले, पर बिल 45 का है/);
+  assert.match(t.said[1], /पूरे पैसे मिले/);
+  assert.equal(owes(t.state, 'Vikas Pawar'), 0);
+});
+
+test('after two unanswered questions it stops asking and shows the card', () => {
+  const t = talk(['Ramesh ne 200 diye', 'pata nahi', 'kuch bhi']);
+  assert.equal(t.pending.kind, 'confirm');
+  assert.equal(t.pending.card, true);
+  assert.equal(t.pending.draft, null);
+  assert.match(t.said[2], /कार्ड/);
+});
+
+test('no answer to "sahi hai?": asks once more, then keeps it unsaved on screen', () => {
+  const before = fresh();
+  const t = talk(['Vikas ne do kilo cheeni li, cash', 'hmm kya', 'arre'], before);
+  assert.match(t.said[1], /हाँ या नहीं/);
+  assert.match(t.said[2], /अभी लिखी नहीं/);
+  assert.equal(t.pending.idle, true);
+  assert.equal(t.state.entries.length, before.entries.length);
+});
+
+test('remove the last entry: "pichla wala cancel karo" then haan', () => {
+  const s = fresh();
+  const last = lastCorrectable(s).id;
+  const t = talk(['pichla wala hatao', 'haan'], s);
+  assert.match(t.said[0], /हटा दूँ\?/);
+  assert.ok(isReversed(t.state, last));
+});
+
+test('an unknown item is named, never guessed', () => {
+  const t = talk(['Ramesh Gupta ne do kilo kaju liya']);
+  assert.match(t.said[0], /"kaju" सामान की सूची में नहीं है/);
+  assert.equal(t.pending, null);
+});
+
+test('noise saves nothing', () => {
+  const before = fresh();
+  const t = talk(['uh uh'], before);
+  assert.equal(t.said[0], 'समझ नहीं आया, फिर से बोलिए।');
+  assert.equal(t.state.entries.length, before.entries.length);
+});
+
+test('English UI: a bare name and number replies in English', () => {
+  const t = talk(['Suresh 500 paid'], fresh(), 'en');
+  assert.match(t.said[0], /Suresh Jain paid ₹500/);
+});

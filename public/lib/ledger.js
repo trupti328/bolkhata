@@ -69,10 +69,12 @@ function priceLine(state, line) {
   return { itemId: item.id, q: line.q, unitPrice, amount: lineAmount(line.q, unitPrice) };
 }
 
-export function quoteSale(state, { customerId = null, lines = [], paid }) {
+// paid: whole paise, or 'all' for a fully paid (cash) sale.
+export function quoteSale(state, { customerId = null, lines = [], paid: paidIn }) {
   if (!lines.length) throw new LedgerError('no_items');
   const priced = lines.map((line) => priceLine(state, line));
   const total = priced.reduce((sum, l) => sum + l.amount, 0);
+  const paid = paidIn === 'all' ? total : paidIn;
   if (!Number.isInteger(paid) || paid < 0) throw new LedgerError('bad_paid', paid);
   if (paid > total) throw new LedgerError('paid_more_than_total', { paid, total });
   if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
