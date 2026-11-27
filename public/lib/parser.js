@@ -1,0 +1,537 @@
+// BolKhata parser: turns one spoken sentence into a structured request, with no
+// API key and no network. It never guesses: anything it cannot pin down is listed
+// in `missing`, and the conversation layer asks one short question about it.
+//
+// Result shape:
+//   { intent, lang, customer, lines, paidMode, paid, amount, cost, correction, missing }
+//   intent:   sale | payment | stock_in | ask_balance | ask_today | ask_day_summary |
+//             ask_low_stock | ask_reorder | ask_top_item | ask_top_debtor | ask_price |
+//             correct_last | unknown
+//   customer: null | { status: 'matched', id } | { status: 'ambiguous', ids, spoken }
+//             | { status: 'new', name }
+//   lines:    [{ itemId, spoken, q, amount }]   q in thousandths of the item's unit
+//   paidMode: 'amount' | 'all' | 'none' | null  ('none' = everything on udhaar)
+
+import { tokenize, phoneticKey, levenshtein, hasDevanagari } from './text.js';
+import { Q } from './ledger.js';
+
+const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(phoneticKey));
+const keyMap = (groups) => {
+  const map = new Map();
+  for (const [value, words] of groups) for (const w of words) map.set(phoneticKey(w), value);
+  return map;
+};
+
+// ---------- vocabulary (Hindi, Marathi and English, as spoken or as Chrome writes it) ----------
+
+const NUMBERS = keyMap([
+  [1, ['ek', 'one']], [2, ['do', 'don', 'two']], [3, ['teen', 'tin', 'three']],
+  [4, ['char', 'chaar', 'four']], [5, ['paanch', 'panch', 'paach', 'pach', 'five']],
+  [6, ['chhe', 'chhah', 'chah', 'chha', 'saha', 'six']], [7, ['saat', 'seven']],
+  [8, ['aath', 'eight']], [9, ['nau', 'nine']], [10, ['das', 'dus', 'daha', 'ten']],
+  [11, ['gyarah', 'gyara', 'akra', 'eleven']], [12, ['barah', 'bara', 'twelve']],
+  [13, ['terah', 'tera', 'thirteen']], [14, ['chaudah', 'chauda', 'fourteen']],
+  [15, ['pandrah', 'pandra', 'pandhra', 'fifteen']], [16, ['solah', 'sola', 'sixteen']],
+  [17, ['satrah', 'satra', 'seventeen']], [18, ['atharah', 'athara', 'athra', 'eighteen']],
+  [19, ['unnis', 'unees', 'ekonis', 'nineteen']], [20, ['bees', 'bis', 'vees', 'twenty']],
+  [25, ['pachchis', 'pachis', 'pachees', 'panchvis', 'panchvees']], [30, ['tees', 'tis', 'thirty']],
+  [40, ['chalis', 'chaalis', 'chalees', 'chaalees', 'forty']],
+  [50, ['pachas', 'pachaas', 'pannas', 'pannaas', 'fifty']], [60, ['saath', 'sixty']],
+  [70, ['sattar', 'seventy']], [80, ['assi', 'ainshi', 'eighty']], [90, ['nabbe', 'navvad', 'ninety']],
+]);
+const MULTIPLIERS = keyMap([[100, ['sau', 'shambhar', 'hundred']], [1000, ['hazaar', 'hazar', 'hajar', 'thousand']]]);
+const FRACTIONS = keyMap([
+  [0.5, ['aadha', 'aadhi', 'aadhe', 'ardha', 'ardhi', 'half']], [0.25, ['paav', 'pav', 'pau', 'quarter']],
+  [1.5, ['dedh', 'derh']], [2.5, ['dhai', 'dhaai', 'adich', 'adeech']],
+]);
+const MODIFIERS = keyMap([[0.25, ['sawa', 'sava']], [0.5, ['saade', 'sade', 'saadhe', 'sadhe']], [-0.25, ['paune', 'pavne', 'pavane']]]);
+
+const UNITS = keyMap([
+  ['kg', ['kilo', 'kg', 'kgs', 'kilogram', 'kelo']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
+  ['litre', ['litre', 'liter', 'litar', 'leetar', 'ltr', 'litres', 'liters']], ['ml', ['ml', 'mili', 'millilitre']],
+  ['packet', ['packet', 'packets', 'paket', 'paiket', 'pocket', 'pakit', 'paakit', 'puda', 'pudi', 'pack']],
+  ['piece', ['piece', 'pieces', 'pis', 'pcs', 'nag']], ['dozen', ['dozen', 'darjan', 'dajan', 'dazan']],
+]);
+
+const MONEY = keySet(['rupaye', 'rupay', 'rupye', 'rupae', 'rupya', 'rupaya', 'rupees', 'rupee', 'rs', 'rupe', 'rupaiya', 'rupaiye', 'rupaye']);
+const PAID = keySet(['diye', 'diya', 'die', 'di', 'dile', 'dila', 'dili', 'dilet', 'mile', 'mila', 'mili', 'jama', 'chuka', 'chukaya', 'chukaye', 'chukaye',
+  'bhare', 'bhara', 'bharle', 'bharla', 'paid', 'pay', 'gave', 'given', 'chukavle', 'chukvle']);
+const UDHAAR = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'khata', 'khate', 'khaate', 'credit', 'baaki', 'baki', 'bakaya']);
+const LATER = keySet(['nantar', 'baad', 'baadmein', 'later']);
+const CASH = keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda']);
+const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'poore', 'purna', 'sagla', 'sagle', 'full']);
+const PAISE = keySet(['paise', 'paisa', 'money', 'paisa']);
+const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'mangaya', 'mangwaya', 'mangvaya', 'arrived', 'supplier']);
+const QUESTION = keySet(['kitna', 'kitne', 'kitni', 'kiti', 'kevdha', 'how', 'much', 'kya', 'kay', 'kaay', 'kaunsa', 'kaun', 'konta', 'konte', 'kiska', 'kiske', 'konache', 'kunache', 'which', 'who', 'what']);
+const STOCK_WORDS = keySet(['maal', 'stock', 'saman', 'samaan', 'items', 'cheez', 'cheezein']);
+const PRICE = keySet(['daam', 'dam', 'rate', 'bhav', 'bhaav', 'kimat', 'keemat', 'price']);
+const BALANCE = keySet(['baaki', 'baki', 'bakaya', 'udhaar', 'udhar', 'balance', 'dena', 'dene', 'hisaab', 'hisab', 'khata', 'owe', 'owes', 'due']);
+const TODAY = keySet(['aaj', 'aj', 'today', 'aajchi', 'aajcha', 'aajchya']);
+const SOLD = keySet(['becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'vikri', 'vikla', 'vikle', 'sale', 'sales', 'kamai', 'dhanda', 'galla', 'collection', 'sold']);
+const SUMMARY = keySet(['hisaab', 'hisab', 'summary', 'hishob']);
+const LOW = keySet(['khatam', 'khatm', 'kam', 'kami', 'sampla', 'sanpla', 'sampat', 'sanpat', 'sampnar', 'sanpnar', 'low', 'finished', 'ending']);
+const REORDER = keySet(['mangwana', 'mangana', 'mangvana', 'mangwane', 'mangvayche', 'magvayche', 'aanayche', 'order', 'kharidna', 'lana', 'reorder']);
+const TOP = keySet(['sabse', 'sabase', 'zyada', 'jyada', 'jada', 'jast', 'saglyat', 'most']);
+const WHO = keySet(['kiska', 'kiske', 'kiski', 'konache', 'kunache', 'kunacha', 'who', 'whose']);
+const CORRECTION = keySet(['pichla', 'pichhla', 'pichli', 'pichhli', 'pichle', 'pichhle', 'last', 'aakhri', 'akhri', 'magcha', 'maghcha',
+  'galat', 'galti', 'chuk', 'chukla', 'chukicha', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
+const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 'theek', 'thik', 'sahi', 'ho', 'hoy', 'hoi', 'barobar',
+  'bilkul', 'yes', 'yeah', 'yup', 'ok', 'okay', 'save', 'likh', 'likho', 'chalega', 'done', 'correct', 'right', 'achha', 'accha', 'hmm', 'hm']);
+const NO = keySet(['nahi', 'nahin', 'nai', 'na', 'naa', 'nako', 'galat', 'ruko', 'ruk', 'cancel', 'mat', 'no', 'nope', 'wrong', 'chukicha', 'chuk', 'thamb']);
+const CONNECT = keySet(['ka', 'ki', 'ke', 'chi', 'cha', 'che', 'chya', 'of', 'vala', 'vali', 'vale', 'wala', 'wali', 'wale']);
+const PARTICLES = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'kade', 'ji', 'jine', 'chya']);
+const NAME_SUFFIXES = ['ne', 'la', 'na', 'ni', 'chi', 'cha', 'che', 'chya', 'ka', 'ki', 'ke', 'ko', 'kade', 'ji'].map(phoneticKey);
+const ORDINALS = keyMap([[0, ['pehla', 'pehle', 'pahila', 'pahile', 'first']], [1, ['dusra', 'doosra', 'dusre', 'dusara', 'second']]]);
+const PAST = keySet(['tha', 'thi', 'the', 'hota', 'hoti', 'hote']);
+const ENGLISH = keySet(['bought', 'took', 'paid', 'gave', 'how', 'much', 'today', 'sold', 'owes', 'balance', 'the', 'and', 'what', 'is', 'of']);
+const HINDI_GLUE = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'liya', 'liye', 'diye', 'hai', 'aur', 'kitna', 'baaki', 'udhaar']);
+const MARATHI = keySet(['ghetla', 'ghetli', 'ghetle', 'dile', 'dila', 'dili', 'nantar', 'deil', 'ahe', 'aahe', 'kiti', 'aala', 'aali',
+  'sampla', 'sanpla', 'pahije', 'magvayche', 'ani', 'aani', 'mala', 'tyane', 'tine', 'zala', 'jhala', 'saglyat', 'jast', 'vikla',
+  'konta', 'konache', 'kunache', 'barobar', 'nako', 'chukicha', 'hoy', 'rokh', 'udhari', 'aajchi', 'aajcha', 'hishob', 'kevdha']);
+
+// Words that are never a customer's name.
+const FUNCTION = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'aur', 'and', 'ani', 'aani', 'va', 'hai', 'he', 'ahe', 'aahe', 'tha', 'thi', 'the',
+  'mein', 'me', 'madhe', 'apna', 'apni', 'apne', 'unhone', 'usne', 'maine', 'mai', 'mi', 'mala', 'kal', 'abhi', 'ab', 'bhi', 'pan', 'pn',
+  'ji', 'bhai', 'didi', 'tai', 'kaka', 'kaki', 'mausi', 'saab', 'sahab', 'karo', 'kar', 'do', 'likh', 'likho', 'lo', 'liya', 'liye', 'li',
+  'le', 'gaya', 'gayi', 'gaye', 'kharida', 'kharidi', 'kharide', 'nela', 'neli', 'ghetla', 'ghetli', 'ghetle', 'ek', 'paise', 'paisa',
+  'saman', 'samaan', 'cheez', 'mal', 'total', 'bill', 'aaj', 'kitna', 'baki', 'kuch', 'nahi', 'haan', 'customer', 'koi', 'uska', 'uske', 'unka']);
+
+// ---------- lexicon built from the shop's own items and customers ----------
+
+function buildLexicon(state) {
+  const phrases = [];
+  for (const item of state.items) {
+    const words = new Set([...(item.aliases || []), item.names?.roman, item.names?.en, item.names?.hi, item.names?.mr].filter(Boolean));
+    for (const w of words) {
+      const keys = tokenize(w).map((t) => t.key);
+      if (keys.length) phrases.push({ itemId: item.id, keys });
+    }
+  }
+  phrases.sort((a, b) => b.keys.length - a.keys.length);
+  const customers = state.customers.map((c) => {
+    const parts = tokenize(c.name).map((t) => t.key);
+    return { id: c.id, first: parts[0], last: parts.length > 1 ? parts[parts.length - 1] : null, area: tokenize(c.area || '').map((t) => t.key) };
+  });
+  return { phrases, customers };
+}
+
+// Exact match, or one wrong letter in a longer word. The first letter must agree:
+// speech recognition rarely gets the first sound wrong, and without this rule
+// "bhai" (brother) would match "chai" (tea). Everyday words are never fuzzy-matched.
+function close(tokenKey, wordKey) {
+  if (tokenKey === wordKey) return true;
+  if (FUNCTION.has(tokenKey) || tokenKey[0] !== wordKey[0]) return false;
+  const len = Math.min(tokenKey.length, wordKey.length);
+  if (len < 4 || Math.abs(tokenKey.length - wordKey.length) > 2) return false;
+  return levenshtein(tokenKey, wordKey) <= (len >= 7 ? 2 : 1);
+}
+
+// ---------- numbers ----------
+
+function readNumber(tokens, start) {
+  let total = 0;
+  let current = null;
+  let mod = 0;
+  let used = 0;
+  let i = start;
+  for (; i < tokens.length; i += 1) {
+    const k = tokens[i].key;
+    if (MODIFIERS.has(k) && current === null && !used) { mod = MODIFIERS.get(k); continue; }
+    if (FRACTIONS.has(k)) {
+      if (current !== null) break;
+      current = FRACTIONS.get(k);
+      used += 1;
+    } else if (/^\d+(\.\d+)?$/.test(k) || NUMBERS.has(k)) {
+      if (current !== null) break;
+      current = (/^\d/.test(k) ? Number(k) : NUMBERS.get(k)) + mod;
+      mod = 0;
+      used += 1;
+    } else if (MULTIPLIERS.get(k) === 100) {
+      total += (current ?? 1 + mod) * 100;
+      current = null;
+      mod = 0;
+      used += 1;
+    } else if (MULTIPLIERS.get(k) === 1000) {
+      total = (total + (current ?? 1 + mod)) * 1000;
+      current = null;
+      mod = 0;
+      used += 1;
+    } else break;
+  }
+  if (!used) return null;
+  return { value: total + (current ?? 0), start, end: i, word: !/^\d/.test(tokens[start].key) };
+}
+
+// ---------- tagging ----------
+
+function tag(tokens, lex) {
+  const tags = tokens.map(() => null);
+  const spans = [];
+
+  for (let i = 0; i < tokens.length;) {
+    const n = readNumber(tokens, i);
+    if (n) {
+      spans.push(n);
+      for (let j = n.start; j < n.end; j += 1) tags[j] = { type: 'num', span: n };
+      i = n.end;
+    } else i += 1;
+  }
+
+  tokens.forEach((t, i) => {
+    if (!tags[i] && UNITS.has(t.key)) tags[i] = { type: 'unit', unit: UNITS.get(t.key) };
+    else if (!tags[i] && MONEY.has(t.key)) tags[i] = { type: 'money' };
+  });
+
+  // Items: longest alias first; one wrong letter is tolerated in longer words.
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tags[i]) continue;
+    for (const p of lex.phrases) {
+      const slice = tokens.slice(i, i + p.keys.length);
+      if (slice.length < p.keys.length || slice.some((_, j) => tags[i + j])) continue;
+      const ok = p.keys.length === 1 ? close(slice[0].key, p.keys[0]) : slice.every((t, j) => t.key === p.keys[j]);
+      if (ok) {
+        const item = { type: 'item', itemId: p.itemId, start: i, end: i + p.keys.length };
+        for (let j = i; j < item.end; j += 1) tags[j] = item;
+        i = item.end - 1;
+        break;
+      }
+    }
+  }
+
+  // A lone number word like "do" is only a number next to a unit, item or money:
+  // "likh do" and "kar do" mean "please write it", not "two".
+  for (const span of spans) {
+    if (!span.word || span.end - span.start > 1) continue;
+    const next = tags[span.end];
+    const nextKey = tokens[span.end]?.key;
+    const prev = tags[span.start - 1];
+    const keep = ['unit', 'item', 'money'].includes(next?.type) || PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item';
+    if (!keep) tags[span.start] = null;
+  }
+  return tags;
+}
+
+function findCustomers(tokens, tags, lex) {
+  const hits = [];
+  tokens.forEach((t, i) => {
+    if (tags[i] && tags[i].type !== 'num') return;
+    for (const c of lex.customers) {
+      const matchesFirst = close(t.key, c.first) || NAME_SUFFIXES.some((s) => t.key === c.first + s);
+      const matchesLast = c.last && (close(t.key, c.last) || NAME_SUFFIXES.some((s) => t.key === c.last + s));
+      if (matchesFirst || matchesLast) hits.push({ i, id: c.id, part: matchesFirst ? 'first' : 'last' });
+    }
+  });
+  if (!hits.length) return null;
+
+  // Every customer named anywhere in the sentence, narrowed by surname or area if given.
+  let ids = [...new Set(hits.map((h) => h.id))];
+  const surnameHits = hits.filter((h) => h.part === 'last').map((h) => h.id);
+  if (surnameHits.length) ids = ids.filter((id) => surnameHits.includes(id));
+  const keys = new Set(tokens.map((t) => t.key));
+  const byArea = ids.filter((id) => lex.customers.find((c) => c.id === id).area.some((a) => a.length > 3 && keys.has(a)));
+  if (byArea.length) ids = byArea;
+
+  const indexes = hits.filter((h) => ids.includes(h.id)).map((h) => h.i);
+  const spoken = tokens[Math.min(...indexes)].raw;
+  return { result: ids.length === 1 ? { status: 'matched', id: ids[0] } : { status: 'ambiguous', ids, spoken }, indexes };
+}
+
+function isVocabulary(token, tag) {
+  const k = token.key;
+  return Boolean(tag) || FUNCTION.has(k) || NUMBERS.has(k) || MONEY.has(k) || PAID.has(k) || UDHAAR.has(k) || STOCK_IN.has(k)
+    || QUESTION.has(k) || BALANCE.has(k) || TODAY.has(k) || SOLD.has(k) || LOW.has(k) || REORDER.has(k) || YES.has(k)
+    || NO.has(k) || CORRECTION.has(k) || CASH.has(k) || ALL.has(k) || LATER.has(k) || CONNECT.has(k) || UNITS.has(k) || /\d/.test(k);
+}
+
+const capitalise = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+// A name the shop does not know yet: the word before ne / ko / ka ("Imran ne ..."),
+// or a first word with the Marathi "-ne" stuck on ("Imranne ...").
+function findNewName(tokens, tags) {
+  for (let i = 0; i < tokens.length - 1; i += 1) {
+    if (PARTICLES.has(tokens[i + 1].key) && !isVocabulary(tokens[i], tags[i]) && tokens[i].key.length >= 3) {
+      return capitalise(tokens[i].raw);
+    }
+  }
+  const first = tokens[0];
+  if (first && !tags[0] && first.raw.length > 5 && /ne$/.test(first.raw)) {
+    const stem = first.raw.slice(0, -2);
+    if (!isVocabulary({ key: phoneticKey(stem) }, null)) return capitalise(stem);
+  }
+  return null;
+}
+
+// ---------- quantities ----------
+
+function toQuantity(value, spokenUnit, item) {
+  let factor = 1;
+  if (spokenUnit && item && spokenUnit !== item.unit) {
+    if (spokenUnit === 'g' && item.unit === 'kg') factor = 1 / 1000;
+    else if (spokenUnit === 'ml' && item.unit === 'litre') factor = 1 / 1000;
+    else if (spokenUnit === 'dozen' && item.unit === 'piece') factor = 12;
+    else if (spokenUnit === 'kg' && item.unit === 'g') factor = 1000;
+    // packet vs piece and other mismatches: the item's own unit wins,
+    // and the read-back shows it so the shopkeeper can correct it.
+  }
+  return Math.round(value * factor * Q);
+}
+
+function readLines(tokens, tags, state, consumed, { allowByAmount }) {
+  const lines = [];
+  const items = [...new Set(tags.filter((t) => t?.type === 'item'))];
+  const spanEndingAt = (j) => (tags[j]?.type === 'num' && tags[j].span.end - 1 === j && !consumed.has(tags[j].span) ? tags[j].span : null);
+  const spanStartingAt = (j) => (tags[j]?.type === 'num' && tags[j].span.start === j && !consumed.has(tags[j].span) ? tags[j].span : null);
+
+  for (const it of items) {
+    const item = state.items.find((x) => x.id === it.itemId);
+    let value = null;
+    let unit = null;
+    let amount = null;
+
+    // Left: [number] [unit] [ka] ITEM, or [number] rupaye ki ITEM (buy by amount)
+    let j = it.start - 1;
+    if (j >= 0 && CONNECT.has(tokens[j].key)) j -= 1;
+    if (j >= 0 && tags[j]?.type === 'unit') {
+      unit = tags[j].unit;
+      const span = spanEndingAt(j - 1);
+      if (span) { value = span.value; consumed.add(span); }
+    } else if (j >= 0 && tags[j]?.type === 'money' && allowByAmount) {
+      const span = spanEndingAt(j - 1);
+      if (span) { amount = Math.round(span.value * 100); consumed.add(span); }
+    } else {
+      const span = spanEndingAt(it.start - 1);
+      if (span) { value = span.value; consumed.add(span); }
+    }
+
+    // Right: ITEM [ka] [unit] ("ek tel ka packet"), or ITEM [number] [unit] ("cheeni do kilo")
+    let k = it.end;
+    if (k < tokens.length && CONNECT.has(tokens[k].key) && tags[k + 1]?.type === 'unit') k += 1;
+    if (!unit && tags[k]?.type === 'unit') unit = tags[k].unit;
+    if (value === null && amount === null) {
+      const span = spanStartingAt(it.end);
+      if (span && tags[span.end]?.type !== 'money' && !PAID.has(tokens[span.end]?.key)) {
+        value = span.value;
+        consumed.add(span);
+        if (tags[span.end]?.type === 'unit') unit = tags[span.end].unit;
+      }
+    }
+
+    lines.push({
+      itemId: item.id,
+      spoken: tokens.slice(it.start, it.end).map((t) => t.raw).join(' '),
+      q: value === null ? null : toQuantity(value, unit, item),
+      amount,
+    });
+  }
+
+  // A quantity with no known item after it: "ek kilo" or "do kilo kaju".
+  for (let i = 0; i < tokens.length; i += 1) {
+    const span = tags[i]?.type === 'num' && tags[i].span.start === i ? tags[i].span : null;
+    if (!span || consumed.has(span) || tags[span.end]?.type !== 'unit') continue;
+    const next = tokens[span.end + 1];
+    if (next && (tags[span.end + 1]?.type === 'money' || PAID.has(next.key))) continue;
+    const spoken = next && !isVocabulary(next, tags[span.end + 1]) ? next.raw : '';
+    consumed.add(span);
+    lines.push({ itemId: null, spoken, q: Math.round(span.value * Q), unit: tags[span.end].unit, amount: null });
+  }
+  return lines;
+}
+
+// Money left over after quantities: "300 diye", "₹300", "500 rupaye".
+function readMoney(tokens, tags, consumed) {
+  const found = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const span = tags[i]?.type === 'num' && tags[i].span.start === i ? tags[i].span : null;
+    if (!span || consumed.has(span)) continue;
+    const before = tokens[span.start - 1]?.key;
+    const after = [tokens[span.end]?.key, tokens[span.end + 1]?.key];
+    const marked = tags[span.end]?.type === 'money' || before === 'rs' || after.some((k) => PAID.has(k));
+    found.push({ paise: Math.round(span.value * 100), marked, span });
+  }
+  return found;
+}
+
+// ---------- intent ----------
+
+function detectLang(text, keys) {
+  if ([...keys].some((k) => MARATHI.has(k))) return 'mr';
+  if (hasDevanagari(text)) return 'hi';
+  const english = [...keys].filter((k) => ENGLISH.has(k)).length;
+  const hindi = [...keys].filter((k) => HINDI_GLUE.has(k)).length;
+  return english > hindi ? 'en' : 'hi';
+}
+
+export function parseUtterance(text, state) {
+  const tokens = tokenize(text);
+  const keys = new Set(tokens.map((t) => t.key));
+  const has = (set) => [...keys].some((k) => set.has(k));
+  const result = {
+    intent: 'unknown', lang: detectLang(text, keys), text: tokens.map((t) => t.raw).join(' '),
+    customer: null, lines: [], paidMode: null, paid: null, amount: null, cost: null, correction: null, missing: [],
+  };
+  if (!tokens.length) return result;
+
+  const lex = buildLexicon(state);
+  const tags = tag(tokens, lex);
+  const found = findCustomers(tokens, tags, lex);
+  if (found) {
+    result.customer = found.result;
+    found.indexes.forEach((i) => { tags[i] = tags[i] || { type: 'name' }; });
+  }
+  const hasItems = tags.some((t) => t?.type === 'item');
+
+  // 1. Fix the last entry: "pichla galat hai, teen kilo tha" / "last wala cancel karo".
+  if (has(CORRECTION) && (!hasItems || has(PAST)) && !(has(QUESTION) && has(BALANCE))) {
+    const consumed = new Set();
+    const lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
+    const money = readMoney(tokens, tags, consumed);
+    result.intent = 'correct_last';
+    result.correction = {
+      lines,
+      paid: money.length ? money[money.length - 1].paise : null,
+      remove: !lines.length && !money.length,
+    };
+    return result;
+  }
+
+  // 2. Questions. Order matters: the more specific question wins.
+  if (has(WHO) && has(TOP) && (has(UDHAAR) || has(BALANCE))) return { ...result, intent: 'ask_top_debtor' };
+  if (has(TODAY) && has(SUMMARY) && !result.customer) return { ...result, intent: 'ask_day_summary' };
+  if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item' };
+  if (has(TODAY) && (has(SOLD) || (has(QUESTION) && !has(BALANCE)))) return { ...result, intent: 'ask_today' };
+  if (has(PRICE) && hasItems) {
+    const item = tags.find((t) => t?.type === 'item');
+    return { ...result, intent: 'ask_price', lines: [{ itemId: item.itemId, spoken: '', q: null, amount: null }] };
+  }
+  if (has(REORDER) && !result.customer) return { ...result, intent: 'ask_reorder' };
+  if (has(LOW) && !hasItems && !result.customer && (has(QUESTION) || has(STOCK_WORDS))) return { ...result, intent: 'ask_low_stock' };
+  if (has(QUESTION) && has(BALANCE) && !hasItems && !readMoney(tokens, tags, new Set()).some((m) => m.marked)) {
+    result.intent = 'ask_balance';
+    if (!result.customer) {
+      const name = findNewName(tokens, tags);
+      if (name) result.customer = { status: 'new', name };
+      else result.missing.push('customer');
+    }
+    return result;
+  }
+
+  if (!result.customer) {
+    const name = findNewName(tokens, tags);
+    if (name) result.customer = { status: 'new', name };
+  }
+
+  // 3. Stock arriving: "bees kilo cheeni aayi, 800 rupaye ki".
+  if (hasItems && has(STOCK_IN) && !result.customer) {
+    const consumed = new Set();
+    result.intent = 'stock_in';
+    result.lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
+    const money = readMoney(tokens, tags, consumed);
+    result.cost = money.length ? money[money.length - 1].paise : null;
+    if (result.lines.some((l) => l.q === null)) result.missing.push('quantity');
+    return result;
+  }
+
+  // 4. A sale (items mentioned) or a quantity with no item ("ek kilo").
+  const consumed = new Set();
+  const lines = readLines(tokens, tags, state, consumed, { allowByAmount: true });
+  if (lines.length) {
+    result.intent = 'sale';
+    result.lines = lines;
+    const money = readMoney(tokens, tags, consumed);
+    const paidMoney = money.find((m) => m.marked) || (money.length === 1 && (has(UDHAAR) || has(PAID)) ? money[0] : null);
+    if (paidMoney) {
+      result.paidMode = 'amount';
+      result.paid = paidMoney.paise;
+    } else if (has(LATER) || has(UDHAAR)) {
+      result.paidMode = 'none';
+      result.paid = 0;
+    } else if (has(CASH) || (has(PAISE) && has(PAID)) || (has(ALL) && has(PAID))) {
+      result.paidMode = 'all';
+    }
+    if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
+    if (lines.some((l) => l.itemId === null)) result.missing.push('item');
+    if (lines.some((l) => l.itemId !== null && l.q === null && l.amount === null)) result.missing.push('quantity');
+    if (!result.paidMode) result.missing.push('paid');
+    return result;
+  }
+
+  // 5. A payment: no items, but money and a name: "Suresh ne 500 diye".
+  const money = readMoney(tokens, tags, consumed);
+  if (result.customer && (money.length || has(PAID))) {
+    result.intent = 'payment';
+    const pick = money.find((m) => m.marked) || money[0];
+    result.amount = pick ? pick.paise : null;
+    if (result.customer.status === 'ambiguous') result.missing.push('customer_choice');
+    if (result.amount === null) result.missing.push('amount');
+    return result;
+  }
+  if (money.some((m) => m.marked) && has(PAID)) {
+    result.intent = 'payment';
+    result.amount = money.find((m) => m.marked).paise;
+    result.missing.push('customer');
+    return result;
+  }
+
+  return result;
+}
+
+// ---------- short answers during a conversation ----------
+
+export function parseYesNo(text) {
+  const tokens = tokenize(text);
+  const keys = tokens.map((t) => t.key);
+  const hasDetails = tokens.some((t) => /\d/.test(t.key) || NUMBERS.has(t.key) || FRACTIONS.has(t.key) || UNITS.has(t.key));
+  if (keys.some((k) => NO.has(k))) return { answer: 'no', hasDetails };
+  if (keys.length && keys.length <= 5 && keys.some((k) => YES.has(k))) return { answer: 'yes', hasDetails };
+  return { answer: null, hasDetails };
+}
+
+// "Gupta", "Station Road wale", "pehle wale": pick one of the customers just offered.
+export function pickCustomer(text, state, candidateIds) {
+  const tokens = tokenize(text);
+  const lex = buildLexicon(state);
+  for (const t of tokens) if (ORDINALS.has(t.key) && candidateIds[ORDINALS.get(t.key)]) return candidateIds[ORDINALS.get(t.key)];
+  const scores = candidateIds.map((id) => {
+    const c = lex.customers.find((x) => x.id === id);
+    let score = 0;
+    for (const t of tokens) {
+      if (c.last && close(t.key, c.last)) score += 3;
+      if (c.area.some((a) => a.length > 2 && t.key === a)) score += 2;
+    }
+    return { id, score };
+  });
+  const best = Math.max(...scores.map((s) => s.score));
+  const winners = scores.filter((s) => s.score === best);
+  return best > 0 && winners.length === 1 ? winners[0].id : null;
+}
+
+// "300", "teen sau", "kuch nahi", "sab de diye" -> paise, 0, or 'all'.
+export function parseAmountAnswer(text) {
+  const tokens = tokenize(text);
+  const keys = new Set(tokens.map((t) => t.key));
+  for (let i = 0; i < tokens.length; i += 1) {
+    const n = readNumber(tokens, i);
+    if (n && !(n.word && n.end - n.start === 1 && tokens[i].key === 'do' && tokens.length > 1)) return Math.round(n.value * 100);
+  }
+  if ([...keys].some((k) => ['kuch', 'nahi', 'nahin', 'zero', 'shunya', 'kahi', 'nothing'].map(phoneticKey).includes(k)) || [...keys].some((k) => UDHAAR.has(k) || LATER.has(k))) return 0;
+  if ([...keys].some((k) => ALL.has(k) || CASH.has(k))) return 'all';
+  return null;
+}
+
+// "do kilo", "aadha", "250 gram" -> quantity in thousandths of the item's unit.
+export function parseQuantityAnswer(text, item) {
+  const tokens = tokenize(text);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const n = readNumber(tokens, i);
+    if (n) return toQuantity(n.value, UNITS.get(tokens[n.end]?.key) || null, item);
+  }
+  return null;
+}
+
+// "cheeni" -> the item id, if the answer names a known item.
+export function parseItemAnswer(text, state) {
+  const tokens = tokenize(text);
+  const tags = tag(tokens, buildLexicon(state));
+  const hit = tags.find((t) => t?.type === 'item');
+  return hit ? hit.itemId : null;
+}
