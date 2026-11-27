@@ -1,0 +1,250 @@
+// BolKhata ledger: an append-only record of everything that happened in the shop.
+//
+// Rules this file enforces:
+//   - Money is whole paise (integers). Quantities are thousandths of a unit
+//     (integers), so 250 g of a kg item is q = 250. Nothing drifts with floating point.
+//   - Entries are never edited or deleted. A fix adds a "reversal" entry that
+//     cancels an earlier one, then a new entry. Balances and stock are always
+//     recalculated from the entries, including opening balances and opening stock.
+//   - Every function is pure: it takes a state and returns a new one. The same code
+//     runs in the browser and in the Node tests.
+
+export const Q = 1000; // quantity scale: q = 1000 means one unit (1 kg, 1 packet, ...)
+export const UNITS = ['kg', 'g', 'litre', 'ml', 'packet', 'piece', 'dozen'];
+
+export class LedgerError extends Error {
+  constructor(code, detail) {
+    super(code);
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+export function emptyState() {
+  return { version: 1, seq: 0, items: [], customers: [], entries: [] };
+}
+
+function nextId(state, prefix) {
+  const seq = state.seq + 1;
+  return [{ ...state, seq }, `${prefix}${seq}`];
+}
+
+export const findItem = (state, id) => state.items.find((i) => i.id === id);
+export const findCustomer = (state, id) => state.customers.find((c) => c.id === id);
+export const findEntry = (state, id) => state.entries.find((e) => e.id === id);
+
+// ---------- catalogue ----------
+
+export function addItem(state, { key, names, aliases = [], unit, price, reorderAt = 0 }) {
+  if (!UNITS.includes(unit)) throw new LedgerError('bad_unit', unit);
+  if (!Number.isInteger(price) || price <= 0) throw new LedgerError('bad_price', price);
+  const [next, id] = nextId(state, 'i');
+  const item = { id, key: key || id, names, aliases, unit, price, reorderAt };
+  return { state: { ...next, items: [...next.items, item] }, id };
+}
+
+export function addCustomer(state, { name, area = '', phone = '' }) {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!clean) throw new LedgerError('bad_name');
+  const [next, id] = nextId(state, 'c');
+  const customer = { id, name: clean, area, phone };
+  return { state: { ...next, customers: [...next.customers, customer] }, id };
+}
+
+// ---------- quotes: turn what was said into a priced draft, store nothing ----------
+
+export const lineAmount = (q, unitPrice) => Math.round((q * unitPrice) / Q);
+
+function priceLine(state, line) {
+  const item = findItem(state, line.itemId);
+  if (!item) throw new LedgerError('unknown_item', line.itemId);
+  const unitPrice = line.unitPrice ?? item.price;
+  if (!Number.isInteger(unitPrice) || unitPrice <= 0) throw new LedgerError('bad_price', line);
+  if (line.q == null && line.amount != null) {
+    // "bees rupaye ki cheeni": the money is fixed and the quantity follows from the price.
+    if (!Number.isInteger(line.amount) || line.amount <= 0) throw new LedgerError('bad_amount', line);
+    return { itemId: item.id, q: Math.round((line.amount * Q) / unitPrice), unitPrice, amount: line.amount };
+  }
+  if (!Number.isInteger(line.q) || line.q <= 0) throw new LedgerError('bad_quantity', line);
+  return { itemId: item.id, q: line.q, unitPrice, amount: lineAmount(line.q, unitPrice) };
+}
+
+export function quoteSale(state, { customerId = null, lines = [], paid }) {
+  if (!lines.length) throw new LedgerError('no_items');
+  const priced = lines.map((line) => priceLine(state, line));
+  const total = priced.reduce((sum, l) => sum + l.amount, 0);
+  if (!Number.isInteger(paid) || paid < 0) throw new LedgerError('bad_paid', paid);
+  if (paid > total) throw new LedgerError('paid_more_than_total', { paid, total });
+  if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
+  const udhaar = total - paid;
+  if (udhaar > 0 && !customerId) throw new LedgerError('udhaar_needs_customer');
+  return { type: 'sale', customerId, lines: priced, total, paid, udhaar };
+}
+
+export function quotePayment(state, { customerId, amount }) {
+  if (!findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
+  if (!Number.isInteger(amount) || amount <= 0) throw new LedgerError('bad_amount', amount);
+  const owed = balanceOf(state, customerId);
+  // Paying more than is owed is allowed (an advance) but flagged so the app can ask first.
+  return { type: 'payment', customerId, amount, advance: Math.max(0, amount - Math.max(owed, 0)) };
+}
+
+export function quoteStockIn(state, { lines = [], cost = null }) {
+  if (!lines.length) throw new LedgerError('no_items');
+  const clean = lines.map((line) => {
+    if (!findItem(state, line.itemId)) throw new LedgerError('unknown_item', line.itemId);
+    if (!Number.isInteger(line.q) || line.q <= 0) throw new LedgerError('bad_quantity', line);
+    return { itemId: line.itemId, q: line.q };
+  });
+  if (cost != null && (!Number.isInteger(cost) || cost < 0)) throw new LedgerError('bad_cost', cost);
+  return { type: 'stock_in', lines: clean, cost };
+}
+
+// ---------- writing: append only ----------
+
+export function record(state, draft, { now = new Date(), heard = '' } = {}) {
+  const [next, id] = nextId(state, 'e');
+  const entry = { ...draft, id, at: now.toISOString(), heard };
+  return { state: { ...next, entries: [...next.entries, entry] }, entry };
+}
+
+export function reverse(state, entryId, { now = new Date(), heard = '' } = {}) {
+  const target = findEntry(state, entryId);
+  if (!target || target.type === 'reversal') throw new LedgerError('cannot_reverse', entryId);
+  if (isReversed(state, entryId)) throw new LedgerError('already_reversed', entryId);
+  return record(state, { type: 'reversal', reverses: entryId }, { now, heard });
+}
+
+// A correction cancels the old entry and records the new one, linked to it.
+export function correct(state, oldId, draft, opts = {}) {
+  const reversed = reverse(state, oldId, opts);
+  return record(reversed.state, { ...draft, replaces: oldId }, opts);
+}
+
+// ---------- reading: everything is recalculated from entries ----------
+
+function reversedIds(state) {
+  const ids = new Set();
+  for (const e of state.entries) if (e.type === 'reversal') ids.add(e.reverses);
+  return ids;
+}
+
+export const isReversed = (state, id) => reversedIds(state).has(id);
+
+export function activeEntries(state) {
+  const reversed = reversedIds(state);
+  return state.entries.filter((e) => e.type !== 'reversal' && !reversed.has(e.id));
+}
+
+export function balances(state) {
+  const map = new Map(state.customers.map((c) => [c.id, 0]));
+  const add = (id, paise) => map.set(id, (map.get(id) || 0) + paise);
+  for (const e of activeEntries(state)) {
+    if (e.type === 'opening_balance') add(e.customerId, e.amount);
+    else if (e.type === 'sale' && e.customerId) add(e.customerId, e.udhaar);
+    else if (e.type === 'payment') add(e.customerId, -e.amount);
+  }
+  return map;
+}
+
+export const balanceOf = (state, customerId) => balances(state).get(customerId) || 0;
+
+export function totalUdhaar(state) {
+  let sum = 0;
+  for (const paise of balances(state).values()) if (paise > 0) sum += paise;
+  return sum;
+}
+
+export function stockLevels(state) {
+  const map = new Map(state.items.map((i) => [i.id, 0]));
+  const add = (id, q) => map.set(id, (map.get(id) || 0) + q);
+  for (const e of activeEntries(state)) {
+    if (e.type === 'opening_stock') add(e.itemId, e.q);
+    else if (e.type === 'stock_in') e.lines.forEach((l) => add(l.itemId, l.q));
+    else if (e.type === 'sale') e.lines.forEach((l) => add(l.itemId, -l.q));
+  }
+  return map;
+}
+
+// Items at or below their reorder level, the emptiest first.
+export function lowStock(state) {
+  const levels = stockLevels(state);
+  return state.items
+    .filter((i) => levels.get(i.id) <= i.reorderAt * Q)
+    .map((i) => ({ item: i, q: levels.get(i.id) }))
+    .sort((a, b) => a.q / Math.max(a.item.reorderAt, 1) - b.q / Math.max(b.item.reorderAt, 1));
+}
+
+// How much to order to get back to twice the reorder level.
+export function reorderList(state) {
+  return lowStock(state).map(({ item, q }) => ({
+    item,
+    q,
+    order: Math.max(item.reorderAt * 2 * Q - q, Q),
+  }));
+}
+
+export function isSameDay(iso, now) {
+  const d = new Date(iso);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+}
+
+// "Today's sales" is the value of goods sold today, paid or on udhaar.
+export function dayStats(state, now = new Date()) {
+  const stats = { sales: 0, cash: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0 };
+  for (const e of activeEntries(state)) {
+    if (!isSameDay(e.at, now)) continue;
+    if (e.type === 'sale') {
+      stats.sales += e.total;
+      stats.cash += e.paid;
+      stats.newUdhaar += e.udhaar;
+      stats.saleCount += 1;
+    } else if (e.type === 'payment') {
+      stats.cash += e.amount;
+      stats.paymentCount += 1;
+    }
+  }
+  return stats;
+}
+
+export function topItems(state, now = new Date()) {
+  const byItem = new Map();
+  for (const e of activeEntries(state)) {
+    if (e.type !== 'sale' || !isSameDay(e.at, now)) continue;
+    for (const l of e.lines) byItem.set(l.itemId, (byItem.get(l.itemId) || 0) + l.amount);
+  }
+  return [...byItem.entries()]
+    .map(([itemId, amount]) => ({ item: findItem(state, itemId), amount }))
+    .sort((a, b) => b.amount - a.amount);
+}
+
+export function topDebtors(state) {
+  return [...balances(state).entries()]
+    .filter(([, paise]) => paise > 0)
+    .map(([id, paise]) => ({ customer: findCustomer(state, id), paise }))
+    .sort((a, b) => b.paise - a.paise);
+}
+
+// Entries shown to the shopkeeper: no opening entries and no bare reversals,
+// but reversed entries stay visible (struck through) so nothing silently disappears.
+export function visibleEntries(state, { customerId = null, limit = Infinity } = {}) {
+  const reversed = reversedIds(state);
+  const list = [];
+  for (let i = state.entries.length - 1; i >= 0 && list.length < limit; i -= 1) {
+    const e = state.entries[i];
+    if (e.type === 'reversal' || e.type.startsWith('opening')) continue;
+    if (customerId && e.customerId !== customerId) continue;
+    list.push({ entry: e, reversed: reversed.has(e.id) });
+  }
+  return list;
+}
+
+// The most recent entry that "pichla galat hai" can fix.
+export function lastCorrectable(state) {
+  const reversed = reversedIds(state);
+  for (let i = state.entries.length - 1; i >= 0; i -= 1) {
+    const e = state.entries[i];
+    if (['sale', 'payment', 'stock_in'].includes(e.type) && !reversed.has(e.id)) return e;
+  }
+  return null;
+}
