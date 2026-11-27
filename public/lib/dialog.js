@@ -25,10 +25,16 @@ const rupees = (paise) => paise / 100;
 
 export function respond(state, pending, text, { now = new Date(), lang = 'hi' } = {}) {
   const heard = String(text || '').trim();
-  if (!pending) return start(state, heard, now, lang);
+  if (!pending) {
+    const p = parseUtterance(heard, state);
+    const replyLang = p.langSure ? p.lang : lang;
+    return { lang: replyLang, ...start(state, heard, now, lang) };
+  }
   const R = replies(pending.req.lang);
-  if (tokenize(heard).some((t) => CANCEL.has(t.key))) return result(state, null, R.cancelled, { cancelled: true });
-  return pending.kind === 'ask' ? answer(state, pending, heard, now) : confirmTurn(state, pending, heard, now);
+  const out = tokenize(heard).some((t) => CANCEL.has(t.key))
+    ? result(state, null, R.cancelled, { cancelled: true })
+    : pending.kind === 'ask' ? answer(state, pending, heard, now) : confirmTurn(state, pending, heard, now);
+  return { lang: pending.req.lang, ...out };
 }
 
 // ---------- a new sentence ----------

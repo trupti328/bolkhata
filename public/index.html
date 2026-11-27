@@ -3,12 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>BolKhata</title>
+  <meta name="theme-color" content="#1f3d2b">
+  <meta name="description" content="BolKhata: a voice-first udhaar and sales ledger for kirana shops, in Hindi, Marathi and English.">
+  <title>BolKhata · बोलखाता</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <main>
-    <h1>BolKhata</h1>
-    <p>Bolo, aur khata likh jaaye.</p>
-  </main>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" class="logo" width="36" height="36">
+      <div>
+        <h1>BolKhata</h1>
+        <p class="tagline" id="tagline"></p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="offline-dot" id="offline" hidden></span>
+      <div class="langs" role="group" id="langs" aria-label="Language">
+        <button type="button" data-lang="hi">हिं</button>
+        <button type="button" data-lang="mr">मरा</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+      <button type="button" class="icon-btn" id="mute" aria-pressed="false"></button>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <section class="sheet" id="sheet" hidden aria-live="polite"></section>
+
+  <section class="dock" id="dock">
+    <div class="talk" id="talk" aria-live="polite"></div>
+    <div class="mic-row">
+      <button type="button" class="mic" id="mic" aria-label="Mic">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.5" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <p class="status" id="status"></p>
+    </div>
+    <form class="type-row" id="typeForm" autocomplete="off">
+      <input id="typeInput" type="text" enterkeyhint="send">
+      <button type="submit" id="typeSend"></button>
+    </form>
+  </section>
+
+  <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>

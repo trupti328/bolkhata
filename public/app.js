@@ -1,0 +1,542 @@
+// BolKhata in the browser: screens, voice, and the link to the conversation engine.
+// All shop data stays on this device (localStorage). Nothing is sent to a server
+// except the optional LLM fallback, and only when the server has a key.
+
+import * as L from './lib/ledger.js';
+import { buildSampleState } from './lib/seed.js';
+import { respond, commit, refresh } from './lib/dialog.js';
+import { parseUtterance } from './lib/parser.js';
+import { transliterate } from './lib/text.js';
+import { money, rupee, qty, itemName, timeOf, dayOf, UNIT_LABEL } from './lib/format.js';
+import { replies } from './lib/replies.js';
+import { UI } from './lib/ui-text.js';
+import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
+
+const STORE = 'bolkhata.v1';
+const LANGS = ['hi', 'mr', 'en'];
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    if (saved && saved.version === 1 && Array.isArray(saved.entries)) return saved;
+  } catch { /* fall through to the sample shop */ }
+  const fresh = buildSampleState(new Date());
+  saveState(fresh);
+  return fresh;
+}
+
+function saveState(state) {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage full or blocked: keep working in memory */ }
+}
+
+const storedLang = localStorage.getItem('bolkhata.lang');
+const app = {
+  state: loadState(),
+  pending: null,
+  lang: LANGS.includes(storedLang) ? storedLang : 'hi',
+  muted: localStorage.getItem('bolkhata.muted') === '1',
+  view: 'home',
+  status: 'idle',
+  heard: '',
+  reply: '',
+  notice: '',
+  listening: null,
+  openCustomer: null,
+};
+const t = () => UI[app.lang];
+
+// ---------- rendering ----------
+
+function render() {
+  document.documentElement.lang = app.lang;
+  renderHeader();
+  renderView();
+  renderSheet();
+  renderDock();
+  renderTabs();
+}
+
+function renderHeader() {
+  $('tagline').textContent = t().tagline;
+  document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === app.lang)));
+  $('langs').setAttribute('aria-label', t().language);
+  const mute = $('mute');
+  mute.textContent = app.muted ? '🔇' : '🔊';
+  mute.setAttribute('aria-pressed', String(app.muted));
+  mute.title = app.muted ? t().unmute : t().mute;
+  mute.setAttribute('aria-label', mute.title);
+  $('offline').hidden = navigator.onLine;
+  $('offline').textContent = t().offline;
+  $('typeInput').placeholder = t().typePlaceholder;
+  $('typeSend').textContent = t().send;
+}
+
+function lineSummary(lines) {
+  return lines.map((l) => {
+    const item = L.findItem(app.state, l.itemId);
+    return `${itemName(item, app.lang)} ${qty(l.q, item.unit, app.lang)}`;
+  }).join(', ');
+}
+
+function entryHtml({ entry: e, reversed }) {
+  const s = app.state;
+  const u = t();
+  const who = e.customerId ? L.findCustomer(s, e.customerId)?.name : e.type === 'stock_in' ? u.stockIn : e.type === 'sale' ? u.cash : '';
+  const what = e.lines ? lineSummary(e.lines) : '';
+  let badges = '';
+  if (e.type === 'sale') {
+    badges += `<span class="badge">${u.total} ${rupee(e.total)}</span>`;
+    if (e.paid) badges += `<span class="badge green">${u.paid} ${rupee(e.paid)}</span>`;
+    if (e.udhaar) badges += `<span class="badge red">${u.udhaar} ${rupee(e.udhaar)}</span>`;
+  } else if (e.type === 'payment') {
+    badges += `<span class="badge green">${u.payment} ${rupee(e.amount)}</span>`;
+  } else if (e.type === 'stock_in' && e.cost) {
+    badges += `<span class="badge">${u.cost} ${rupee(e.cost)}</span>`;
+  }
+  if (reversed) badges += `<span class="badge">${u.reversed}</span>`;
+  if (e.replaces) badges += `<span class="badge">${u.replaced}</span>`;
+  const today = L.isSameDay(e.at, new Date());
+  const when = today ? timeOf(e.at, app.lang) : `${dayOf(e.at, app.lang)} · ${timeOf(e.at, app.lang)}`;
+  return `<article class="entry${reversed ? ' reversed' : ''}">
+    <div class="row"><span class="who">${esc(who)}</span><span class="when">${esc(when)}</span></div>
+    ${what ? `<div class="what">${esc(what)}</div>` : ''}
+    <div class="badges">${badges}</div>
+    ${e.heard ? `<div class="heard">“${esc(e.heard)}”</div>` : ''}
+  </article>`;
+}
+
+const emptyHtml = () => `<p class="empty">${t().noEntries}</p>`;
+
+function homeView() {
+  const s = app.state;
+  const u = t();
+  const day = L.dayStats(s, new Date());
+  const low = L.lowStock(s);
+  const examples = app.reply ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
+  const recent = L.visibleEntries(s, { limit: 5 });
+  return `<div class="stats">
+      <button type="button" class="stat" data-go="today"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></button>
+      <button type="button" class="stat red" data-go="customers"><span class="label">${u.totalUdhaar}</span><span class="value">${rupee(L.totalUdhaar(s))}</span></button>
+      <button type="button" class="stat${low.length ? ' amber' : ''}" data-go="stock"><span class="label">${u.lowStock}</span><span class="value">${low.length}</span></button>
+    </div>
+    ${examples}
+    <h2>${u.recent}</h2>
+    <div class="list">${recent.map(entryHtml).join('') || emptyHtml()}</div>
+    <button type="button" class="reset" data-action="reset">${u.reset}</button>
+    <p class="foot">BolKhata · India Runs on Voice 2026</p>`;
+}
+
+function customersView() {
+  const s = app.state;
+  const u = t();
+  const bal = L.balances(s);
+  const people = [...s.customers].sort((a, b) => bal.get(b.id) - bal.get(a.id) || a.name.localeCompare(b.name));
+  return `<h2>${u.tabs.customers} · ${u.totalUdhaar} ${rupee(L.totalUdhaar(s))}</h2><div class="list">${people.map((c) => {
+    const b = bal.get(c.id);
+    const text = b > 0 ? rupee(b) : b < 0 ? `${u.advance} ${rupee(-b)}` : u.owesNothing;
+    const open = app.openCustomer === c.id;
+    const remind = open && b > 0
+      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(u.remindText(c.name, money(b)))}">${u.remind}</a>`
+      : '';
+    const history = open ? `<div class="history">${L.visibleEntries(s, { customerId: c.id, limit: 20 }).map(entryHtml).join('') || emptyHtml()}</div>` : '';
+    return `<button type="button" class="person${open ? ' open' : ''}" data-customer="${c.id}" aria-expanded="${open}">
+        <span><span class="name">${esc(c.name)}</span><br><span class="area">${esc(c.area)}</span></span>
+        <span class="bal ${b > 0 ? 'red' : 'green'}">${text}</span>
+      </button>${remind}${history}`;
+  }).join('')}</div>`;
+}
+
+function stockView() {
+  const s = app.state;
+  const u = t();
+  const levels = L.stockLevels(s);
+  const ratio = (it) => levels.get(it.id) / Math.max(it.reorderAt * L.Q, 1);
+  const items = [...s.items].sort((a, b) => ratio(a) - ratio(b));
+  const rows = items.map((it) => {
+    const q = levels.get(it.id);
+    const low = q <= it.reorderAt * L.Q;
+    return `<div class="stock-item${low ? ' low' : ''}">
+      <div><div class="name">${esc(itemName(it, app.lang))}</div>
+      <div class="sub">${u.price} ${rupee(it.price)}/${UNIT_LABEL[it.unit][app.lang]}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div></div>
+      <div class="left">${qty(q, it.unit, app.lang)}</div>
+    </div>`;
+  }).join('');
+  const units = L.UNITS.map((x) => `<option value="${x}">${UNIT_LABEL[x][app.lang]}</option>`).join('');
+  return `<h2>${u.tabs.stock}</h2><div class="list">${rows}</div>
+    <h2>${u.addItem}</h2>
+    <form class="add-item" id="addItem" autocomplete="off">
+      <input name="name" required placeholder="${u.itemName}" aria-label="${u.itemName}">
+      <select name="unit" aria-label="${u.unit}">${units}</select>
+      <input name="price" type="number" inputmode="decimal" min="0.5" step="0.5" required placeholder="₹" aria-label="${u.price}">
+      <button type="submit">${u.add}</button>
+    </form>`;
+}
+
+function todayView() {
+  const s = app.state;
+  const u = t();
+  const now = new Date();
+  const day = L.dayStats(s, now);
+  const list = L.visibleEntries(s).filter((v) => L.isSameDay(v.entry.at, now));
+  return `<div class="stats">
+      <div class="stat"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></div>
+      <div class="stat"><span class="label">${u.cashIn}</span><span class="value">${rupee(day.cash)}</span></div>
+      <div class="stat red"><span class="label">${u.newUdhaar}</span><span class="value">${rupee(day.newUdhaar)}</span></div>
+    </div>
+    <h2>${u.entriesToday} · ${day.saleCount} ${u.saleCount}, ${day.paymentCount} ${u.paymentCount}</h2>
+    <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>`;
+}
+
+function renderView() {
+  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
+  $('view').innerHTML = views[app.view]();
+}
+
+function renderTabs() {
+  const icons = { home: '📒', customers: '👥', stock: '📦', today: '📅' };
+  $('tabs').innerHTML = Object.entries(t().tabs).map(([key, label]) =>
+    `<button type="button" data-tab="${key}" ${app.view === key ? 'aria-current="page"' : ''}><span class="ico" aria-hidden="true">${icons[key]}</span>${label}</button>`).join('');
+}
+
+function renderDock() {
+  const u = t();
+  const parts = [];
+  if (app.notice) parts.push(`<div class="notice">${esc(app.notice)}</div>`);
+  if (app.heard) parts.push(`<div class="bubble heard"><small>${u.heard}</small>${esc(app.heard)}</div>`);
+  if (app.reply) parts.push(`<div class="bubble reply">${esc(app.reply)}</div>`);
+  if (app.pending?.kind === 'ask') parts.push(`<button type="button" class="ask-cancel" data-action="cancel">${u.cancelQuestion}</button>`);
+  const talk = $('talk');
+  talk.innerHTML = parts.join('');
+  talk.scrollTop = talk.scrollHeight;
+  const mic = $('mic');
+  mic.dataset.status = app.status;
+  mic.disabled = !hasRecognition();
+  mic.setAttribute('aria-label', u.status[app.status]);
+  $('status').textContent = hasRecognition() ? u.status[app.status] : u.noMic;
+}
+
+// ---------- the confirm card ----------
+
+function customerOptions(req, allowCash) {
+  const u = t();
+  const selected = req.customer?.status === 'matched' ? req.customer.id : req.customer?.status === 'new' ? 'new' : '';
+  let html = allowCash ? `<option value="">${u.noCustomer}</option>` : '<option value="">—</option>';
+  if (req.customer?.status === 'new') html += `<option value="new" selected>${esc(req.customer.name)} (${u.newCustomerTag})</option>`;
+  for (const c of [...app.state.customers].sort((a, b) => a.name.localeCompare(b.name))) {
+    html += `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${esc(c.name)} · ${esc(c.area)}</option>`;
+  }
+  return html;
+}
+
+function renderSheet() {
+  const sheet = $('sheet');
+  let p = app.pending;
+  const open = Boolean(p && p.kind === 'confirm');
+  document.body.classList.toggle('card-open', open);
+  if (!open) {
+    sheet.hidden = true;
+    sheet.innerHTML = '';
+    return;
+  }
+  if (!p.draft && !p.error && p.req.intent !== 'remove') p = app.pending = refresh(app.state, p);
+  const u = t();
+  const s = app.state;
+  const { req, draft: d } = p;
+  sheet.hidden = false;
+
+  if (req.intent === 'remove') {
+    sheet.innerHTML = `<h3>${u.removeTitle}</h3><p>${esc(app.reply)}</p>${actionsHtml(true)}`;
+    return;
+  }
+
+  let html = `<h3>${u.confirmTitle}</h3>${req.heard ? `<p class="heard">“${esc(req.heard)}”</p>` : ''}`;
+  if (req.intent !== 'stock_in') {
+    html += `<div class="field"><label for="cardCustomer">${u.customer}</label><select id="cardCustomer" data-field="customer">${customerOptions(req, req.intent === 'sale')}</select></div>`;
+  }
+  if (req.intent === 'sale' || req.intent === 'stock_in') {
+    html += `<div class="lines-head">${u.item} · ${u.quantity}</div>`;
+    req.lines.forEach((l, i) => {
+      const item = l.itemId ? L.findItem(s, l.itemId) : null;
+      const priced = d?.lines?.[i];
+      const unit = item ? UNIT_LABEL[item.unit][app.lang] : '';
+      const value = priced ? priced.q / L.Q : l.q != null ? l.q / L.Q : '';
+      const options = s.items.map((it) => `<option value="${it.id}"${it.id === l.itemId ? ' selected' : ''}>${esc(itemName(it, app.lang))}</option>`).join('');
+      html += `<div class="line">
+        <select data-field="item" data-i="${i}" aria-label="${u.item}"><option value="">${u.chooseItem}</option>${options}</select>
+        <input type="number" inputmode="decimal" step="0.25" min="0" data-field="q" data-i="${i}" value="${value}" placeholder="${esc(unit)}" aria-label="${u.quantity} ${esc(unit)}">
+        <span class="amt">${priced && req.intent === 'sale' ? rupee(priced.amount) : esc(unit)}</span>
+      </div>`;
+    });
+  }
+  if (req.intent === 'sale') {
+    const paidValue = d ? d.paid / 100 : req.paidMode === 'amount' ? req.paid / 100 : req.paidMode === 'none' ? 0 : '';
+    html += `<div class="paid-row">
+        <div class="field"><label for="cardPaid">${u.paid} (₹)</label><input id="cardPaid" type="number" inputmode="decimal" min="0" data-field="paid" value="${paidValue}"></div>
+        <button type="button" class="quick" data-action="paid-all">${u.allPaid}</button>
+        <button type="button" class="quick" data-action="paid-none">${u.allUdhaar}</button>
+      </div>`;
+    if (d) html += `<div class="totals"><div>${u.total}<b>${rupee(d.total)}</b></div><div>${u.paid}<b>${rupee(d.paid)}</b></div><div class="${d.udhaar ? 'red' : ''}">${u.udhaar}<b>${rupee(d.udhaar)}</b></div></div>`;
+  }
+  if (req.intent === 'payment') {
+    html += `<div class="field"><label for="cardAmount">${u.amount} (₹)</label><input id="cardAmount" type="number" inputmode="decimal" min="0" data-field="amount" value="${req.amount != null ? req.amount / 100 : ''}"></div>`;
+    if (d) html += `<div class="totals"><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div></div>`;
+  }
+  if (req.intent === 'stock_in') {
+    html += `<div class="field"><label for="cardCost">${u.cost} (₹)</label><input id="cardCost" type="number" inputmode="decimal" min="0" data-field="cost" value="${req.cost != null ? req.cost / 100 : ''}"></div>`;
+  }
+  if (!d) html += `<p class="card-error">${u.errors[p.error] || u.errors.error}</p>`;
+  html += actionsHtml(Boolean(d));
+  sheet.innerHTML = html;
+}
+
+function actionsHtml(canSave) {
+  const u = t();
+  return `<div class="actions">
+    <button type="button" class="btn-save" data-action="save"${canSave ? '' : ' disabled'}>${u.save}</button>
+    <button type="button" class="btn-cancel" data-action="cancel">${u.cancel}</button>
+  </div>`;
+}
+
+function editCard(mutate) {
+  const req = structuredClone(app.pending.req);
+  mutate(req);
+  app.pending = refresh(app.state, { ...app.pending, req, idle: true });
+  renderSheet();
+}
+
+function onCardChange(event) {
+  const el = event.target;
+  const field = el.dataset.field;
+  if (!field || !app.pending) return;
+  const i = Number(el.dataset.i);
+  const num = parseFloat(el.value);
+  editCard((req) => {
+    if (field === 'customer') req.customer = el.value === '' ? null : el.value === 'new' ? req.customer : { status: 'matched', id: el.value };
+    if (field === 'item') req.lines[i] = { ...req.lines[i], itemId: el.value || null, spoken: '' };
+    if (field === 'q') req.lines[i] = { ...req.lines[i], q: num > 0 ? Math.round(num * L.Q) : null, amount: null };
+    if (field === 'paid' && num >= 0) Object.assign(req, { paidMode: num === 0 ? 'none' : 'amount', paid: Math.round(num * 100) });
+    if (field === 'amount') req.amount = num > 0 ? Math.round(num * 100) : null;
+    if (field === 'cost') req.cost = num >= 0 ? Math.round(num * 100) : null;
+  });
+}
+
+// ---------- talking ----------
+
+function applyOutcome(out) {
+  const changed = out.state !== app.state;
+  app.state = out.state;
+  app.pending = out.pending;
+  app.reply = out.say;
+  if (changed) saveState(app.state);
+  if (out.show && !out.saved) {
+    app.view = out.show.view;
+    if (out.show.customerId) app.openCustomer = out.show.customerId;
+  }
+  render();
+}
+
+async function sayAloud(text, lang) {
+  if (app.muted || !canSpeak() || !text) {
+    app.status = 'idle';
+    renderDock();
+    return;
+  }
+  app.status = 'speaking';
+  renderDock();
+  await speak(text, lang);
+  app.status = 'idle';
+  renderDock();
+}
+
+// Chrome gives up to three guesses. With nothing in progress, use the first
+// guess that makes sense ("cheeni" heard as "chini" or "Cheeni").
+function pickBest(guesses) {
+  if (app.pending || guesses.length === 1) return guesses[0];
+  return guesses.find((g) => parseUtterance(g, app.state).intent !== 'unknown') || guesses[0];
+}
+
+async function handleUtterance(text, { voice }) {
+  const heard = String(text || '').trim();
+  if (!heard) return;
+  app.heard = heard;
+  app.notice = '';
+  app.status = 'thinking';
+  renderDock();
+  let out;
+  try {
+    out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang });
+  } catch (err) {
+    console.error(err);
+    out = { state: app.state, pending: null, say: t().error, lang: app.lang };
+  }
+  applyOutcome(out);
+  await sayAloud(out.say, out.lang || app.lang);
+  // Keep the conversation going hands-free: listen for the answer by itself.
+  const p = app.pending;
+  if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) startListening();
+}
+
+function startListening() {
+  const u = t();
+  if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
+  if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
+  if (!navigator.onLine) { app.notice = u.network; renderDock(); return; }
+  stopSpeaking();
+  app.notice = '';
+  app.heard = '';
+  app.status = 'listening';
+  renderDock();
+  let handled = false;
+  try {
+    app.listening = listen(app.lang, {
+      onInterim: (partial) => { app.heard = partial; renderDock(); },
+      onResult: (guesses) => {
+        handled = true;
+        app.listening = null;
+        handleUtterance(pickBest(guesses), { voice: true });
+      },
+      onError: (code) => {
+        app.listening = null;
+        app.status = 'idle';
+        if (code === 'not-allowed' || code === 'service-not-allowed') app.notice = u.micBlocked;
+        else if (code === 'network') app.notice = u.network;
+        else if (code === 'no-speech') app.notice = u.noSpeech;
+        renderDock();
+      },
+      onEnd: () => {
+        app.listening = null;
+        if (!handled && app.status === 'listening') { app.status = 'idle'; renderDock(); }
+      },
+    });
+  } catch (err) {
+    console.error(err);
+    app.status = 'idle';
+    app.notice = u.error;
+    renderDock();
+  }
+}
+
+function stopListening() {
+  if (app.listening) app.listening.abort();
+  app.listening = null;
+  if (app.status === 'listening') app.status = 'idle';
+}
+
+async function onSave() {
+  if (!app.pending) return;
+  const lang = app.pending.req.lang || app.lang;
+  let out;
+  try {
+    out = commit(app.state, app.pending, new Date());
+  } catch {
+    app.pending = refresh(app.state, app.pending);
+    renderSheet();
+    return;
+  }
+  stopListening();
+  applyOutcome(out);
+  await sayAloud(out.say, lang);
+}
+
+function onCancel() {
+  const R = replies(app.pending?.req?.lang || app.lang);
+  stopListening();
+  stopSpeaking();
+  app.pending = null;
+  app.reply = R.cancelled;
+  app.status = 'idle';
+  render();
+}
+
+function addItem(form) {
+  const name = form.elements.name.value.trim();
+  const price = parseFloat(form.elements.price.value);
+  if (!name || !(price > 0)) return;
+  const latin = transliterate(name).toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  const { state } = L.addItem(app.state, {
+    key: latin.replace(/\s+/g, '_') || `item_${Date.now()}`,
+    names: { hi: name, mr: name, en: name, roman: latin || name },
+    aliases: latin ? [latin] : [],
+    unit: form.elements.unit.value,
+    price: Math.round(price * 100),
+    reorderAt: 0,
+  });
+  app.state = state;
+  saveState(state);
+  render();
+}
+
+// ---------- events ----------
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('button, a');
+  if (!el) return;
+  const { tab, go, lang, customer, example, action } = el.dataset;
+  if (tab || go) {
+    app.view = tab || go;
+    render();
+    $('view').scrollTop = 0;
+  } else if (lang) {
+    stopListening();
+    app.lang = lang;
+    localStorage.setItem('bolkhata.lang', lang);
+    render();
+  } else if (customer) {
+    app.openCustomer = app.openCustomer === customer ? null : customer;
+    renderView();
+  } else if (example !== undefined) {
+    handleUtterance(t().examples[Number(example)], { voice: false });
+  } else if (action === 'save') onSave();
+  else if (action === 'cancel') onCancel();
+  else if (action === 'paid-all') editCard((req) => { req.paidMode = 'all'; });
+  else if (action === 'paid-none') editCard((req) => { Object.assign(req, { paidMode: 'none', paid: 0 }); });
+  else if (action === 'reset') {
+    if (window.confirm(t().resetConfirm)) {
+      app.state = buildSampleState(new Date());
+      saveState(app.state);
+      Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
+      render();
+    }
+  }
+});
+
+$('mic').addEventListener('click', () => {
+  if (app.listening) {
+    app.listening.stop();
+    return;
+  }
+  startListening();
+});
+
+$('mute').addEventListener('click', () => {
+  app.muted = !app.muted;
+  localStorage.setItem('bolkhata.muted', app.muted ? '1' : '0');
+  if (app.muted) stopSpeaking();
+  renderHeader();
+});
+
+$('typeForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('typeInput');
+  const text = input.value;
+  input.value = '';
+  stopListening();
+  handleUtterance(text, { voice: false });
+});
+
+$('sheet').addEventListener('change', onCardChange);
+
+document.addEventListener('submit', (event) => {
+  if (event.target.id === 'addItem') {
+    event.preventDefault();
+    addItem(event.target);
+  }
+});
+
+window.addEventListener('online', renderHeader);
+window.addEventListener('offline', renderHeader);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
+
+render();
