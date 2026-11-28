@@ -52,6 +52,7 @@ Tap the mic and speak, or tap one of the example sentences on the home screen, o
 | Bees kilo cheeni aayi, 800 rupaye ki | Stock in: cheeni 40 → 60 kg |
 | Sunita ka kitna baaki hai? | "Sunita Deshmukh का 350 रुपये बाकी है।" Nothing saved |
 | Aaj kitna becha? / Aaj ka hisaab batao | Today's sales, cash and new udhaar |
+| Cheeni kitni bachi hai? / How much sugar is left? | "चीनी 40 किलो बचा है।" and opens the Stock tab |
 | Kaunsa maal khatam hone wala hai? / Kya mangwana hai? | Low stock and what to order |
 | Kiska sabse zyada udhaar baaki hai? | Suresh Jain, 800 |
 | Imran ne ek kilo atta liya, udhaar | Offers to open an account for the new customer |
@@ -99,7 +100,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-85 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
+107 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 
