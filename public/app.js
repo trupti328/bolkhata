@@ -3,11 +3,11 @@
 // except the optional LLM fallback, and only when the server has a key.
 
 import * as L from './lib/ledger.js';
-import { buildSampleState } from './lib/seed.js';
+import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
 import { respond, commit, refresh } from './lib/dialog.js';
 import { parseUtterance } from './lib/parser.js';
 import { transliterate } from './lib/text.js';
-import { money, rupee, qty, itemName, timeOf, dayOf, UNIT_LABEL } from './lib/format.js';
+import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
@@ -20,11 +20,20 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE));
-    if (saved && saved.version === 1 && Array.isArray(saved.entries)) return saved;
+    if (saved && saved.version === 1 && Array.isArray(saved.entries)) return addLocalNames(saved);
   } catch { /* fall through to the sample shop */ }
   const fresh = buildSampleState(new Date());
   saveState(fresh);
   return fresh;
+}
+
+// Shops saved before customers had Devanagari names: fill them in for the sample customers.
+function addLocalNames(state) {
+  const sample = new Map(SAMPLE_CUSTOMERS.map((c) => [c.name, c]));
+  const customers = state.customers.map((c) => (c.nameLocal || !sample.has(c.name)
+    ? c
+    : { ...c, nameLocal: sample.get(c.name).nameLocal, areaLocal: sample.get(c.name).areaLocal }));
+  return { ...state, customers };
 }
 
 function saveState(state) {
@@ -59,6 +68,7 @@ function render() {
 }
 
 function renderHeader() {
+  document.querySelector('.brand h1').textContent = t().title;
   $('tagline').textContent = t().tagline;
   document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === app.lang)));
   $('langs').setAttribute('aria-label', t().language);
@@ -83,7 +93,7 @@ function lineSummary(lines) {
 function entryHtml({ entry: e, reversed }) {
   const s = app.state;
   const u = t();
-  const who = e.customerId ? L.findCustomer(s, e.customerId)?.name : e.type === 'stock_in' ? u.stockIn : e.type === 'sale' ? u.cash : '';
+  const who = e.customerId ? personName(L.findCustomer(s, e.customerId), app.lang) : e.type === 'stock_in' ? u.stockIn : e.type === 'sale' ? u.cash : '';
   const what = e.lines ? lineSummary(e.lines) : '';
   let badges = '';
   if (e.type === 'sale') {
@@ -126,24 +136,24 @@ function homeView() {
     <h2>${u.recent}</h2>
     <div class="list">${recent.map(entryHtml).join('') || emptyHtml()}</div>
     <button type="button" class="reset" data-action="reset">${u.reset}</button>
-    <p class="foot">BolKhata · India Runs on Voice 2026</p>`;
+    <p class="foot">${u.title} · India Runs on Voice 2026</p>`;
 }
 
 function customersView() {
   const s = app.state;
   const u = t();
   const bal = L.balances(s);
-  const people = [...s.customers].sort((a, b) => bal.get(b.id) - bal.get(a.id) || a.name.localeCompare(b.name));
+  const people = [...s.customers].sort((a, b) => bal.get(b.id) - bal.get(a.id) || personName(a, app.lang).localeCompare(personName(b, app.lang)));
   return `<h2>${u.tabs.customers} · ${u.totalUdhaar} ${rupee(L.totalUdhaar(s))}</h2><div class="list">${people.map((c) => {
     const b = bal.get(c.id);
     const text = b > 0 ? rupee(b) : b < 0 ? `${u.advance} ${rupee(-b)}` : u.owesNothing;
     const open = app.openCustomer === c.id;
     const remind = open && b > 0
-      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(u.remindText(c.name, money(b)))}">${u.remind}</a>`
+      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(u.remindText(personName(c, app.lang), money(b)))}">${u.remind}</a>`
       : '';
     const history = open ? `<div class="history">${L.visibleEntries(s, { customerId: c.id, limit: 20 }).map(entryHtml).join('') || emptyHtml()}</div>` : '';
     return `<button type="button" class="person${open ? ' open' : ''}" data-customer="${c.id}" aria-expanded="${open}">
-        <span><span class="name">${esc(c.name)}</span><br><span class="area">${esc(c.area)}</span></span>
+        <span><span class="name">${esc(personName(c, app.lang))}</span><br><span class="area">${esc(placeName(c, app.lang))}</span></span>
         <span class="bal ${b > 0 ? 'red' : 'green'}">${text}</span>
       </button>${remind}${history}`;
   }).join('')}</div>`;
@@ -224,9 +234,10 @@ function customerOptions(req, allowCash) {
   const u = t();
   const selected = req.customer?.status === 'matched' ? req.customer.id : req.customer?.status === 'new' ? 'new' : '';
   let html = allowCash ? `<option value="">${u.noCustomer}</option>` : '<option value="">—</option>';
-  if (req.customer?.status === 'new') html += `<option value="new" selected>${esc(req.customer.name)} (${u.newCustomerTag})</option>`;
-  for (const c of [...app.state.customers].sort((a, b) => a.name.localeCompare(b.name))) {
-    html += `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${esc(c.name)} · ${esc(c.area)}</option>`;
+  if (req.customer?.status === 'new') html += `<option value="new" selected>${esc((app.lang !== 'en' && req.customer.local) || req.customer.name)} (${u.newCustomerTag})</option>`;
+  const byName = (a, b) => personName(a, app.lang).localeCompare(personName(b, app.lang));
+  for (const c of [...app.state.customers].sort(byName)) {
+    html += `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${esc(personName(c, app.lang))} · ${esc(placeName(c, app.lang))}</option>`;
   }
   return html;
 }

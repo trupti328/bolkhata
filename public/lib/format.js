@@ -43,12 +43,28 @@ export function qty(q, unit, lang = 'hi') {
 
 export const itemName = (item, lang = 'hi') => item?.names?.[lang] || item?.names?.en || item?.key || '?';
 
+// Customers and areas: Devanagari in Hindi and Marathi when we have it, Latin in English.
+export const personName = (c, lang = 'hi') => (c ? (lang !== 'en' && c.nameLocal) || c.name : '');
+export const placeName = (c, lang = 'hi') => (c ? (lang !== 'en' && c.areaLocal) || c.area || '' : '');
+
+// Digits stay 0-9 in every language, the same as money (₹800) and UPI apps.
+// Only the words around them change: "सुबह 11:57", "सकाळी 11:57", "11:57 am".
+const DAY_PARTS = {
+  hi: [[5, 'सुबह'], [12, 'दोपहर'], [16, 'शाम'], [19, 'रात']],
+  mr: [[5, 'सकाळी'], [12, 'दुपारी'], [16, 'संध्याकाळी'], [19, 'रात्री']],
+};
+
 export function timeOf(iso, lang = 'hi') {
   const d = new Date(iso);
-  return d.toLocaleTimeString(lang === 'en' ? 'en-IN' : `${lang}-IN`, { hour: 'numeric', minute: '2-digit' });
+  if (lang === 'en' || !DAY_PARTS[lang]) return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  const parts = DAY_PARTS[lang];
+  const hour = d.getHours();
+  let word = parts[parts.length - 1][1]; // before 5 am counts as night
+  for (const [from, w] of parts) if (hour >= from) word = w;
+  return `${word} ${hour % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 export function dayOf(iso, lang = 'hi') {
   const d = new Date(iso);
-  return d.toLocaleDateString(lang === 'en' ? 'en-IN' : `${lang}-IN`, { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString(lang === 'en' ? 'en-IN' : `${lang}-IN`, { day: 'numeric', month: 'short', numberingSystem: 'latn' });
 }

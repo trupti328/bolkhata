@@ -45,14 +45,14 @@ export const SAMPLE_ITEMS = [
 ];
 
 export const SAMPLE_CUSTOMERS = [
-  { key: 'ramesh_gupta', name: 'Ramesh Gupta', area: 'Shivaji Nagar' },
-  { key: 'ramesh_yadav', name: 'Ramesh Yadav', area: 'Station Road' },
-  { key: 'sunil_patil', name: 'Sunil Patil', area: 'Ganesh Peth' },
-  { key: 'sunita_deshmukh', name: 'Sunita Deshmukh', area: 'Shivaji Nagar' },
-  { key: 'suresh_jain', name: 'Suresh Jain', area: 'Market Road' },
-  { key: 'anil_shinde', name: 'Anil Shinde', area: 'Gandhi Chowk' },
-  { key: 'meena_joshi', name: 'Meena Joshi', area: 'Station Road' },
-  { key: 'vikas_pawar', name: 'Vikas Pawar', area: 'Ganesh Peth' },
+  { key: 'ramesh_gupta', name: 'Ramesh Gupta', nameLocal: 'रमेश गुप्ता', area: 'Shivaji Nagar', areaLocal: 'शिवाजी नगर' },
+  { key: 'ramesh_yadav', name: 'Ramesh Yadav', nameLocal: 'रमेश यादव', area: 'Station Road', areaLocal: 'स्टेशन रोड' },
+  { key: 'sunil_patil', name: 'Sunil Patil', nameLocal: 'सुनील पाटील', area: 'Ganesh Peth', areaLocal: 'गणेश पेठ' },
+  { key: 'sunita_deshmukh', name: 'Sunita Deshmukh', nameLocal: 'सुनीता देशमुख', area: 'Shivaji Nagar', areaLocal: 'शिवाजी नगर' },
+  { key: 'suresh_jain', name: 'Suresh Jain', nameLocal: 'सुरेश जैन', area: 'Market Road', areaLocal: 'मार्केट रोड' },
+  { key: 'anil_shinde', name: 'Anil Shinde', nameLocal: 'अनिल शिंदे', area: 'Gandhi Chowk', areaLocal: 'गांधी चौक' },
+  { key: 'meena_joshi', name: 'Meena Joshi', nameLocal: 'मीना जोशी', area: 'Station Road', areaLocal: 'स्टेशन रोड' },
+  { key: 'vikas_pawar', name: 'Vikas Pawar', nameLocal: 'विकास पवार', area: 'Ganesh Peth', areaLocal: 'गणेश पेठ' },
 ];
 
 // day: 0 is today, -1 yesterday. For today, frac places the entry between
@@ -106,7 +106,7 @@ export function buildSampleState(now = new Date()) {
     itemIds[it.key] = res.id;
   }
   for (const c of SAMPLE_CUSTOMERS) {
-    const res = addCustomer(state, { name: c.name, area: c.area });
+    const res = addCustomer(state, { name: c.name, area: c.area, nameLocal: c.nameLocal, areaLocal: c.areaLocal });
     state = res.state;
     customerIds[c.key] = res.id;
   }

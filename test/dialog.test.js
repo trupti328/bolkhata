@@ -26,12 +26,12 @@ const stock = (state, key) => stockLevels(state).get(state.items.find((i) => i.k
 
 test('two Rameshes: asks which, reads back 340/300/40, saves only after haan', () => {
   const t = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta']);
-  assert.equal(t.said[0], 'Ramesh Gupta या Ramesh Yadav?');
-  assert.equal(t.said[1], 'Ramesh Gupta: चीनी 2 किलो, तेल 1 पैकेट। कुल 340, 300 मिले, 40 उधार। सही है?');
+  assert.equal(t.said[0], 'रमेश गुप्ता या रमेश यादव?');
+  assert.equal(t.said[1], 'रमेश गुप्ता: चीनी 2 किलो, तेल 1 पैकेट। कुल 340, 300 मिले, 40 उधार। सही है?');
   assert.equal(owes(t.state, 'Ramesh Gupta'), 120, 'nothing saved before haan');
 
   const done = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta', 'haan']);
-  assert.equal(done.said[2], 'लिख दिया। Ramesh Gupta का 160 रुपये बाकी है।');
+  assert.equal(done.said[2], 'लिख दिया। रमेश गुप्ता का 160 रुपये बाकी है।');
 });
 
 test('full flow saves: Gupta 120 -> 160, cheeni 40 -> 38, tel 12 -> 11', () => {
@@ -46,7 +46,7 @@ test('"pichla galat hai, teen kilo tha" after the sale: 385 total, Gupta owes 20
   const sold = talk(['Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho', 'Gupta', 'haan']);
   const original = lastCorrectable(sold.state).id;
   const t = talk(['Pichla galat hai, teen kilo tha', 'haan'], sold.state);
-  assert.equal(t.said[0], 'पिछली एंट्री हटाकर नई लिखूँ: Ramesh Gupta: चीनी 3 किलो, तेल 1 पैकेट। कुल 385, 300 मिले, 85 उधार। सही है?');
+  assert.equal(t.said[0], 'पिछली एंट्री हटाकर नई लिखूँ: रमेश गुप्ता: चीनी 3 किलो, तेल 1 पैकेट। कुल 385, 300 मिले, 85 उधार। सही है?');
   assert.equal(owes(t.state, 'Ramesh Gupta'), 205);
   assert.equal(stock(t.state, 'cheeni'), 37);
   assert.ok(isReversed(t.state, original));
@@ -72,10 +72,10 @@ test('aadha kilo dal + paav kilo chai, sab udhaar -> 170, Sunita 350 -> 520', ()
 test('questions are answered straight away and change nothing', () => {
   const before = fresh();
   for (const [q, expected] of [
-    ['Sunita ka kitna baaki hai?', /Sunita Deshmukh का 350 रुपये बाकी है/],
+    ['Sunita ka kitna baaki hai?', /सुनीता देशमुख का 350 रुपये बाकी है/],
     ['Aaj kitna becha?', /562/],
     ['Kaunsa maal khatam hone wala hai?', /आटा 4 किलो, नमक 3 पैकेट|नमक 3 पैकेट, आटा 4 किलो/],
-    ['Kiska sabse zyada udhaar baaki hai?', /Suresh Jain का है, 800/],
+    ['Kiska sabse zyada udhaar baaki hai?', /सुरेश जैन का है, 800/],
     ['Kya mangwana hai?', /मंगवा लीजिए/],
     ['cheeni ka daam kya hai', /चीनी 45 रुपये किलो/],
     ['How much does Sunita owe?', /Sunita Deshmukh owes ₹350/],
@@ -107,7 +107,7 @@ test('stock questions are answered aloud and open the Stock tab', () => {
 
 test('who owes money: the exact Marathi sentence gets a Marathi list, no card', () => {
   const t = talk(['किती ग्राहक पैसे द्यायचे बाकी आहेत नाव संगीताचे'], fresh(), 'mr');
-  assert.equal(t.said[0], '6 ग्राहकांचे पैसे बाकी आहेत: Suresh Jain 800, Ramesh Yadav 500, Sunita Deshmukh 350, Anil Shinde 301, Ramesh Gupta 120, Meena Joshi 40. एकूण 2,111.');
+  assert.equal(t.said[0], '6 ग्राहकांचे पैसे बाकी आहेत: सुरेश जैन 800, रमेश यादव 500, सुनीता देशमुख 350, अनिल शिंदे 301, रमेश गुप्ता 120, मीना जोशी 40. एकूण 2,111.');
   assert.equal(t.pending, null);
   assert.deepEqual(t.last.show, { view: 'customers' });
 });
@@ -121,7 +121,7 @@ test('who owes money in English', () => {
 test('"whose?" answered with "everyone" gives the whole list', () => {
   const t = talk(['kitna baaki hai?', 'sabka']);
   assert.equal(t.said[0], 'किसका?');
-  assert.match(t.said[1], /^6 ग्राहकों का उधार बाकी है: Suresh Jain 800/);
+  assert.match(t.said[1], /^6 ग्राहकों का उधार बाकी है: सुरेश जैन 800/);
   assert.equal(t.pending, null);
 });
 
@@ -169,6 +169,20 @@ test('new customer Imran: offered, created only after haan', () => {
   const done = talk(['Imran ne ek kilo atta liya, udhaar', 'haan']);
   assert.equal(owes(done.state, 'Imran'), 45);
   assert.equal(stock(done.state, 'atta'), 3);
+});
+
+test('a new customer said in Devanagari keeps the Devanagari name', () => {
+  const t = talk(['इमरान ने एक किलो आटा लिया, उधार', 'हाँ']);
+  assert.match(t.said[0], /^इमरान नए ग्राहक हैं/);
+  assert.equal(t.said[1], 'लिख दिया। इमरान का 45 रुपये बाकी है।');
+  const imran = t.state.customers.find((c) => c.nameLocal === 'इमरान');
+  assert.ok(imran, 'saved with its Devanagari name');
+  assert.equal(imran.name, 'Imraan', 'and a Latin name for matching and English');
+});
+
+test('Marathi and English replies use names in their own script', () => {
+  assert.equal(talk(['Sunitache kiti baki ahe?'], fresh(), 'mr').said[0], 'सुनीता देशमुख यांचे 350 रुपये बाकी आहेत.');
+  assert.equal(talk(['How much does Sunita owe?'], fresh(), 'en').said[0], 'Sunita Deshmukh owes ₹350.');
 });
 
 test('"Ek kilo" asks which item; no customer means a cash sale', () => {

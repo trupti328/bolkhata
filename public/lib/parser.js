@@ -12,7 +12,7 @@
 //   lines:    [{ itemId, spoken, q, amount }]   q in thousandths of the item's unit
 //   paidMode: 'amount' | 'all' | 'none' | null  ('none' = everything on udhaar)
 
-import { tokenize, phoneticKey, levenshtein, hasDevanagari } from './text.js';
+import { tokenize, phoneticKey, levenshtein, hasDevanagari, transliterateWord } from './text.js';
 import { Q } from './ledger.js';
 
 const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(phoneticKey));
@@ -264,18 +264,32 @@ function isVocabulary(token, tag) {
 
 const capitalise = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
+// The Devanagari word the shopkeeper actually said for a name we only have in
+// Latin letters ("imran" -> "इमरान", "imranne" -> "इमरान"), so a new customer added
+// in Hindi or Marathi keeps the spelling Chrome heard.
+function localFormOf(text, latin) {
+  const want = phoneticKey(latin);
+  const words = String(text).normalize('NFC').split(/[^ऀ-ॣ०-ॿ]+/).filter(Boolean);
+  for (const w of words) {
+    if (phoneticKey(transliterateWord(w)) === want) return w;
+    if (w.endsWith('ने') && phoneticKey(transliterateWord(w.slice(0, -2))) === want) return w.slice(0, -2);
+  }
+  return '';
+}
+const newName = (text, latin) => ({ name: capitalise(latin), local: localFormOf(text, latin) });
+
 // A name the shop does not know yet: the word before ne / ko / ka ("Imran ne ..."),
 // or a first word with the Marathi "-ne" stuck on ("Imranne ...").
-function findNewName(tokens, tags) {
+function findNewName(text, tokens, tags) {
   for (let i = 0; i < tokens.length - 1; i += 1) {
     if (PARTICLES.has(tokens[i + 1].key) && !isVocabulary(tokens[i], tags[i]) && tokens[i].key.length >= 3) {
-      return capitalise(tokens[i].raw);
+      return newName(text, tokens[i].raw);
     }
   }
   const first = tokens[0];
   if (first && !tags[0] && first.raw.length > 5 && /ne$/.test(first.raw)) {
     const stem = first.raw.slice(0, -2);
-    if (!isVocabulary({ key: phoneticKey(stem) }, null)) return capitalise(stem);
+    if (!isVocabulary({ key: phoneticKey(stem) }, null)) return newName(text, stem);
   }
   return null;
 }
@@ -448,16 +462,16 @@ export function parseUtterance(text, state) {
   if (has(QUESTION) && has(BALANCE) && !hasItems && !readMoney(tokens, tags, new Set()).some((m) => m.marked)) {
     result.intent = 'ask_balance';
     if (!result.customer) {
-      const name = findNewName(tokens, tags);
-      if (name) result.customer = { status: 'new', name };
+      const name = findNewName(text, tokens, tags);
+      if (name) result.customer = { status: 'new', ...name };
       else result.missing.push('customer');
     }
     return result;
   }
 
   if (!result.customer) {
-    const name = findNewName(tokens, tags);
-    if (name) result.customer = { status: 'new', name };
+    const name = findNewName(text, tokens, tags);
+    if (name) result.customer = { status: 'new', ...name };
   }
 
   // 3. Stock arriving: "bees kilo cheeni aayi, 800 rupaye ki".
@@ -579,12 +593,14 @@ export function meansEveryone(text) {
   return tokenize(text).some((t) => EVERYONE.has(t.key) || PEOPLE.has(t.key));
 }
 
-// "Imran" or "Imran ke naam" as an answer to "whose name?" -> "Imran".
+// "Imran" or "इमरान के नाम" as an answer to "whose name?" -> { name: "Imran", local: "इमरान" }.
 export function isNewName(text) {
   const skip = keySet(['ke', 'ka', 'ki', 'naam', 'nam', 'par', 'pe', 'ji', 'likho', 'likh', 'do', 'nave', 'navavar', 'naye', 'grahak']);
   const words = tokenize(text).filter((t) => !skip.has(t.key));
   if (!words.length || words.length > 2 || words.some((t) => isVocabulary(t, null) || t.key.length < 3)) return null;
-  return words.map((t) => capitalise(t.raw)).join(' ');
+  const name = words.map((t) => capitalise(t.raw)).join(' ');
+  const local = words.map((t) => localFormOf(text, t.raw)).filter(Boolean).join(' ');
+  return { name, local };
 }
 
 // "cheeni" -> the item id, if the answer names a known item.

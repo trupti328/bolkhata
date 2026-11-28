@@ -2,6 +2,7 @@
 
 export const UI = {
   hi: {
+    title: 'बोलखाता',
     tagline: 'बोलो, खाता लिखो',
     tabs: { home: 'खाता', customers: 'ग्राहक', stock: 'सामान', today: 'आज' },
     todaySales: 'आज की बिक्री', totalUdhaar: 'कुल उधार', lowStock: 'कम सामान',
@@ -42,6 +43,7 @@ export const UI = {
     cancelQuestion: 'रद्द',
   },
   mr: {
+    title: 'बोलखाता',
     tagline: 'बोला, खाते लिहा',
     tabs: { home: 'खाते', customers: 'ग्राहक', stock: 'माल', today: 'आज' },
     todaySales: 'आजची विक्री', totalUdhaar: 'एकूण उधारी', lowStock: 'कमी माल',
@@ -82,6 +84,7 @@ export const UI = {
     cancelQuestion: 'रद्द',
   },
   en: {
+    title: 'BolKhata',
     tagline: 'Speak, and the khata is written',
     tabs: { home: 'Khata', customers: 'Customers', stock: 'Stock', today: 'Today' },
     todaySales: "Today's sales", totalUdhaar: 'Total udhaar', lowStock: 'Low stock',

@@ -43,11 +43,13 @@ export function addItem(state, { key, names, aliases = [], unit, price, reorderA
   return { state: { ...next, items: [...next.items, item] }, id };
 }
 
-export function addCustomer(state, { name, area = '', phone = '' }) {
+// name/area are in Latin letters (used for matching and English);
+// nameLocal/areaLocal are the Devanagari forms shown in Hindi and Marathi.
+export function addCustomer(state, { name, area = '', phone = '', nameLocal = '', areaLocal = '' }) {
   const clean = String(name || '').trim().replace(/\s+/g, ' ');
   if (!clean) throw new LedgerError('bad_name');
   const [next, id] = nextId(state, 'c');
-  const customer = { id, name: clean, area, phone };
+  const customer = { id, name: clean, area, phone, nameLocal: String(nameLocal || '').trim(), areaLocal: String(areaLocal || '').trim() };
   return { state: { ...next, customers: [...next.customers, customer] }, id };
 }
 

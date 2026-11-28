@@ -126,7 +126,7 @@ test('item first, then quantity: "sakhar don kilo" (Marathi word order)', () => 
 
 test('new customer: "Imran ne ek kilo atta liya, udhaar"', () => {
   const r = parse('Imran ne ek kilo atta liya, udhaar');
-  assert.deepEqual(r.customer, { status: 'new', name: 'Imran' });
+  assert.deepEqual(r.customer, { status: 'new', name: 'Imran', local: '' });
   assert.equal(r.paidMode, 'none');
 });
 

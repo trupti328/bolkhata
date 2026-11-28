@@ -12,7 +12,7 @@ import * as L from './ledger.js';
 import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone } from './parser.js';
 import { tokenize, phoneticKey } from './text.js';
 import { replies } from './replies.js';
-import { money, qty, itemName, UNIT_LABEL } from './format.js';
+import { money, qty, itemName, personName, UNIT_LABEL } from './format.js';
 
 export const MAX_QUESTIONS = 2;
 const CANCEL = new Set(['cancel', 'radd', 'rehne', 'rahne', 'chhodo', 'chodo', 'chod', 'band', 'stop', 'jaane'].map(phoneticKey));
@@ -20,7 +20,10 @@ const DIMENSION = { kg: 'mass', g: 'mass', litre: 'volume', ml: 'volume', piece:
 
 const result = (state, pending, say, extra = {}) => ({ state, pending, say, ...extra });
 const itemOf = (state, id) => L.findItem(state, id);
-const nameOf = (state, id) => L.findCustomer(state, id)?.name || '';
+// A customer's name in the reply language: Devanagari in Hindi and Marathi, Latin in English.
+const nameOf = (state, id, lang) => personName(L.findCustomer(state, id), lang);
+// A customer not saved yet (new, or not found): keep the Devanagari that was heard.
+const spokenName = (customer, lang) => (lang !== 'en' && customer.local) || customer.name;
 const rupees = (paise) => paise / 100;
 
 export function respond(state, pending, text, { now = new Date(), lang = 'hi' } = {}) {
@@ -85,7 +88,7 @@ function start(state, heard, now, uiLang) {
       return debtorsAnswer(state, lang);
     case 'ask_top_debtor': {
       const top = L.topDebtors(state)[0];
-      return result(state, null, top ? R.topDebtor(top.customer.name, money(top.paise)) : R.topDebtor(null), { show: { view: 'customers', customerId: top?.customer.id } });
+      return result(state, null, top ? R.topDebtor(personName(top.customer, lang), money(top.paise)) : R.topDebtor(null), { show: { view: 'customers', customerId: top?.customer.id } });
     }
     case 'ask_price': {
       const item = itemOf(state, p.lines[0].itemId);
@@ -104,7 +107,7 @@ function debtorsAnswer(state, lang) {
   const debtors = L.topDebtors(state);
   if (!debtors.length) return result(state, null, R.topDebtor(null), { show: { view: 'customers' } });
   const list = debtors.slice(0, SPOKEN_NAMES)
-    .map((d) => (lang === 'en' ? `${d.customer.name} ₹${money(d.paise)}` : `${d.customer.name} ${money(d.paise)}`))
+    .map((d) => (lang === 'en' ? `${personName(d.customer, lang)} ₹${money(d.paise)}` : `${personName(d.customer, lang)} ${money(d.paise)}`))
     .join(', ');
   const rest = Math.max(debtors.length - SPOKEN_NAMES, 0);
   return result(state, null, R.debtors(debtors.length, list, rest, money(L.totalUdhaar(state))), { show: { view: 'customers' } });
@@ -125,14 +128,14 @@ function advance(state, req, questions, now) {
   };
 
   if (req.customer?.status === 'ambiguous') {
-    return ask('customer_choice', R.askWhich(req.customer.ids.map((id) => nameOf(state, id))), { candidates: req.customer.ids });
+    return ask('customer_choice', R.askWhich(req.customer.ids.map((id) => nameOf(state, id, req.lang))), { candidates: req.customer.ids });
   }
 
   if (req.intent === 'ask_balance') {
     if (!req.customer) return ask('customer', R.askWhose);
-    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(req.customer.name));
+    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
     const id = req.customer.id;
-    return result(state, null, R.balance(nameOf(state, id), rupees(L.balanceOf(state, id))), { show: { view: 'customers', customerId: id } });
+    return result(state, null, R.balance(nameOf(state, id, req.lang), rupees(L.balanceOf(state, id))), { show: { view: 'customers', customerId: id } });
   }
 
   if (req.intent === 'sale') {
@@ -150,7 +153,7 @@ function advance(state, req, questions, now) {
     }
   } else if (req.intent === 'payment') {
     if (!req.customer) return ask('customer', R.askWhoPaid);
-    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(req.customer.name));
+    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
     if (req.amount == null) return ask('amount', R.askAmount);
   } else if (req.intent === 'stock_in') {
     const noQty = req.lines.findIndex((l) => l.q == null);
@@ -176,7 +179,7 @@ export function buildDraft(state, req) {
   let customerId = null;
   if (req.customer?.status === 'matched') customerId = req.customer.id;
   else if (req.customer?.status === 'new') {
-    const added = L.addCustomer(s, { name: req.customer.name });
+    const added = L.addCustomer(s, { name: req.customer.name, nameLocal: req.customer.local || '' });
     s = added.state;
     customerId = added.id;
   }
@@ -202,8 +205,8 @@ function readBack(s, req, draft) {
   const R = replies(req.lang);
   if (draft.type === 'sale') {
     return R.sale({
-      name: draft.customerId ? nameOf(s, draft.customerId) : '',
-      newName: req.customer?.status === 'new' ? req.customer.name : '',
+      name: draft.customerId ? nameOf(s, draft.customerId, req.lang) : '',
+      newName: req.customer?.status === 'new' ? spokenName(req.customer, req.lang) : '',
       lines: lineText(s, draft.lines, req.lang),
       total: money(draft.total), paid: money(draft.paid), udhaar: money(draft.udhaar),
       raw: { paid: draft.paid, udhaar: draft.udhaar },
@@ -213,7 +216,7 @@ function readBack(s, req, draft) {
   if (draft.type === 'payment') {
     const owed = L.balanceOf(s, draft.customerId);
     return R.payment({
-      name: nameOf(s, draft.customerId), amount: money(draft.amount), after: money(owed - draft.amount),
+      name: nameOf(s, draft.customerId, req.lang), amount: money(draft.amount), after: money(owed - draft.amount),
       owed: money(Math.max(owed, 0)), advance: draft.advance ? money(draft.advance) : '',
     });
   }
@@ -252,7 +255,10 @@ function answer(state, pending, heard, now) {
     if (req.intent === 'ask_balance' && meansEveryone(heard)) return debtorsAnswer(state, req.lang);
     const p = parseUtterance(heard, state);
     if (p.customer?.status === 'matched' || p.customer?.status === 'ambiguous') next = { ...req, customer: p.customer };
-    else if (isNewName(heard)) next = { ...req, customer: { status: 'new', name: isNewName(heard) } };
+    else {
+      const fresh = isNewName(heard);
+      if (fresh) next = { ...req, customer: { status: 'new', ...fresh } };
+    }
   } else if (slot === 'quantity') {
     const q = parseQuantityAnswer(heard, itemOf(state, req.lines[pending.lineIndex].itemId));
     if (q) next = setLine(req, pending.lineIndex, { q, amount: null });
@@ -354,7 +360,7 @@ function entryToReq(state, e) {
 }
 
 export function summarise(state, entry, lang) {
-  const who = entry.customerId ? nameOf(state, entry.customerId) : '';
+  const who = entry.customerId ? nameOf(state, entry.customerId, lang) : '';
   if (entry.type === 'payment') return `${who}, ${money(entry.amount)}`;
   const what = lineText(state, entry.lines, lang);
   return entry.type === 'sale' ? `${who ? `${who}, ` : ''}${what}, ${money(entry.total)}` : what;
@@ -390,7 +396,7 @@ export function commit(state, pending, now = new Date()) {
     ? L.correct(built.state, req.correctionOf, built.draft, { now, heard: req.heard })
     : L.record(built.state, built.draft, { now, heard: req.heard });
   const id = res.entry.customerId;
-  const say = id ? `${R.saved} ${R.balance(nameOf(res.state, id), rupees(L.balanceOf(res.state, id)))}` : R.saved;
+  const say = id ? `${R.saved} ${R.balance(nameOf(res.state, id, req.lang), rupees(L.balanceOf(res.state, id)))}` : R.saved;
   return result(res.state, null, say, { saved: res.entry, show: id ? { view: 'customers', customerId: id } : null });
 }
 

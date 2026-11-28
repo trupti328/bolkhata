@@ -4,11 +4,11 @@ A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in
 
 > "Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho."
 >
-> **BolKhata:** "Ramesh Gupta ya Ramesh Yadav?"  →  "Gupta"
+> **BolKhata:** "रमेश गुप्ता या रमेश यादव?"  →  "Gupta"
 >
-> **BolKhata:** "Ramesh Gupta: चीनी 2 किलो, तेल 1 पैकेट। कुल 340, 300 मिले, 40 उधार। सही है?"  →  "Haan"
+> **BolKhata:** "रमेश गुप्ता: चीनी 2 किलो, तेल 1 पैकेट। कुल 340, 300 मिले, 40 उधार। सही है?"  →  "Haan"
 >
-> **BolKhata:** "लिख दिया। Ramesh Gupta का 160 रुपये बाकी है।"
+> **BolKhata:** "लिख दिया। रमेश गुप्ता का 160 रुपये बाकी है।"
 
 Built for **India Runs on Voice 2026** (Scaler × Wispr Flow), Small business track.
 
@@ -50,7 +50,7 @@ Tap the mic and speak, or tap one of the example sentences on the home screen, o
 | Sunita ko aadha kilo dal aur paav kilo chai patti, sab udhaar | 70 + 100 = 170 on Sunita's account |
 | Suresh ne apna 500 rupaye ka udhaar chuka diya | Payment: Suresh 800 → 300 |
 | Bees kilo cheeni aayi, 800 rupaye ki | Stock in: cheeni 40 → 60 kg |
-| Sunita ka kitna baaki hai? | "Sunita Deshmukh का 350 रुपये बाकी है।" Nothing saved |
+| Sunita ka kitna baaki hai? | "सुनीता देशमुख का 350 रुपये बाकी है।" Nothing saved |
 | Aaj kitna becha? / Aaj ka hisaab batao | Today's sales, cash and new udhaar |
 | Cheeni kitni bachi hai? / How much sugar is left? | "चीनी 40 किलो बचा है।" and opens the Stock tab |
 | Kaunsa maal khatam hone wala hai? / Kya mangwana hai? | Low stock and what to order |
@@ -58,6 +58,8 @@ Tap the mic and speak, or tap one of the example sentences on the home screen, o
 | Kiska sabse zyada udhaar baaki hai? | Suresh Jain, 800 |
 | Imran ne ek kilo atta liya, udhaar | Offers to open an account for the new customer |
 | Ek kilo | Asks "कौन सा सामान?" and saves nothing until answered |
+
+Pick **हिं / मरा / EN** at the top: labels, replies, customer names and times all follow it. Only the quoted line under each entry stays exactly as it was heard, because it is the record of what was said.
 
 During a read-back you can say **haan / ho / theek hai / yes** to save, **nahi** to change something, a correction like **"nahi, teen kilo"**, or **cancel**.
 
@@ -101,7 +103,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-125 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
+131 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 
