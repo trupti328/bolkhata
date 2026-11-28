@@ -143,7 +143,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`BolKhata is running at http://localhost:${PORT}`);
-  console.log(`LLM fallback: ${llmConfigured() ? 'on' : 'off (no ANTHROPIC_API_KEY set)'}`);
+  console.log(`LLM fallback: ${llmConfigured() ? 'on' : 'off (no LLM_API_KEY set)'}`);
 });
 
 // Docker sends SIGTERM on stop. Close cleanly instead of waiting to be killed.

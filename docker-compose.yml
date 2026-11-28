@@ -6,6 +6,6 @@ services:
     environment:
       # Optional. Leave unset and the app still starts and works fully by voice;
       # only the LLM fallback for unusual sentences is switched off.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     init: true
     restart: unless-stopped
