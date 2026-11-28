@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer } from '../public/lib/parser.js';
 import { buildSampleState } from '../public/lib/seed.js';
+import { transliterate } from '../public/lib/text.js';
 
 const state = buildSampleState(new Date(2026, 10, 28, 15, 0, 0));
 const cid = (name) => state.customers.find((c) => c.name === name).id;
@@ -276,6 +277,36 @@ test('"likh do" is not the number two', () => {
 for (const text of ['', 'hmm', 'the the uh', 'अरे भाई सुनो', 'pata nahi', 'पता नहीं', 'arre yaar']) {
   test(`noise is not understood and saves nothing: "${text}"`, () => assert.equal(parse(text).intent, 'unknown'));
 }
+
+// ---- spoken Marathi, written the way Chrome's mr-IN recognition writes it ----
+
+test('a final ं on a bare consonant is the spoken Marathi "-a" ending; Hindi keeps its n', () => {
+  assert.equal(transliterate('विकलं दिलं होतं घेतलं'), 'vikla dila hota ghetla');
+  assert.equal(transliterate('में हैं नहीं'), 'men hain naheen');
+});
+
+test('Marathi hundreds said as one word', () => {
+  for (const [text, rupees] of [['शंभर', 100], ['दीडशे', 150], ['अडीचशे', 250], ['साडेतीनशे', 350], ['साडे तीनशे', 350], ['पावणेचारशे', 375],
+    ['पाचशे', 500], ['पाचशे पन्नास', 550], ['दोन हजार पाचशे', 2500]]) {
+    assert.equal(parseAmountAnswer(text), rupees * 100, text);
+  }
+});
+
+for (const text of ['सुरेशने पाचशे रुपये दिले', 'सुरेशने पाचशे रुपये दिलं']) {
+  test(`Marathi payment: ${text}`, () => {
+    const r = parse(text);
+    assert.equal(r.intent, 'payment');
+    assert.deepEqual(r.customer, { status: 'matched', id: cid('Suresh Jain') });
+    assert.equal(r.amount, 50000);
+  });
+}
+
+test('Marathi best seller, stock in and correction with spoken endings', () => {
+  assert.equal(parse('आज सगळ्यात जास्त काय विकलं?').intent, 'ask_top_item');
+  assert.equal(parse('वीस किलो साखर आली').intent, 'stock_in');
+  assert.equal(parse('वीस किलो साखर आलं').intent, 'stock_in');
+  assert.equal(parse('मागची नोंद चुकली, तीन किलो होती').intent, 'correct_last');
+});
 
 // ---- short answers inside a conversation ----
 

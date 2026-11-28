@@ -39,12 +39,27 @@ const NUMBERS = keyMap([
   [50, ['pachas', 'pachaas', 'pannas', 'pannaas', 'fifty']], [60, ['saath', 'sixty']],
   [70, ['sattar', 'seventy']], [80, ['assi', 'ainshi', 'eighty']], [90, ['nabbe', 'navvad', 'ninety']],
 ]);
-const MULTIPLIERS = keyMap([[100, ['sau', 'shambhar', 'hundred']], [1000, ['hazaar', 'hazar', 'hajar', 'thousand']]]);
+const MULTIPLIERS = keyMap([[100, ['sau', 'shambhar', 'shanbhar', 'hundred']], [1000, ['hazaar', 'hazar', 'hajar', 'thousand']]]);
 const FRACTIONS = keyMap([
   [0.5, ['aadha', 'aadhi', 'aadhe', 'ardha', 'ardhi', 'half']], [0.25, ['paav', 'pav', 'pau', 'quarter']],
   [1.5, ['dedh', 'derh']], [2.5, ['dhai', 'dhaai', 'adich', 'adeech']],
 ]);
 const MODIFIERS = keyMap([[0.25, ['sawa', 'sava']], [0.5, ['saade', 'sade', 'saadhe', 'sadhe']], [-0.25, ['paune', 'pavne', 'pavane']]]);
+// Marathi says hundreds as one word: पाचशे 500, दीडशे 150. The value is the count of hundreds.
+const HUNDREDS = keyMap([
+  [1.5, ['didshe', 'deedshe']], [2, ['donshe']], [2.5, ['adichshe', 'adeechshe']], [3, ['tinshe', 'teenshe']],
+  [4, ['charshe', 'chaarshe']], [5, ['pachshe', 'paachshe']], [6, ['sahashe', 'saheshe']], [7, ['satshe', 'saatshe']],
+  [8, ['athshe', 'aathshe']], [9, ['naushe', 'navshe']],
+]);
+// ... and can join a modifier to it: साडेतीनशे 350, पावणेचारशे 375.
+function hundredsOf(key) {
+  if (HUNDREDS.has(key)) return HUNDREDS.get(key);
+  for (const [prefix, add] of MODIFIERS) {
+    const rest = key.slice(prefix.length);
+    if (key.startsWith(prefix) && HUNDREDS.has(rest)) return HUNDREDS.get(rest) + add;
+  }
+  return null;
+}
 
 const UNITS = keyMap([
   ['kg', ['kilo', 'kg', 'kgs', 'kilogram', 'kelo']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
@@ -85,7 +100,7 @@ const REORDER = keySet(['mangwana', 'mangana', 'mangvana', 'mangwane', 'mangvayc
 const TOP = keySet(['sabse', 'sabase', 'zyada', 'jyada', 'jada', 'jast', 'saglyat', 'most', 'best', 'highest', 'maximum', 'top']);
 const WHO = keySet(['kiska', 'kiske', 'kiski', 'kis', 'kaun', 'kon', 'konache', 'kunache', 'kunacha', 'konakonache', 'kunakunache', 'who', 'whose']);
 const CORRECTION = keySet(['pichla', 'pichhla', 'pichli', 'pichhli', 'pichle', 'pichhle', 'last', 'aakhri', 'akhri', 'magcha', 'maghcha',
-  'galat', 'galti', 'chuk', 'chukla', 'chukicha', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
+  'magchi', 'maghchi', 'magche', 'maghche', 'galat', 'galti', 'chuk', 'chukla', 'chukli', 'chukle', 'chukicha', 'chukichi', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
 const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 'theek', 'thik', 'sahi', 'ho', 'hoy', 'hoi', 'barobar',
   'bilkul', 'yes', 'yeah', 'yup', 'ok', 'okay', 'save', 'likh', 'likho', 'chalega', 'done', 'correct', 'right', 'achha', 'accha']);
 // Not in YES on purpose: "hmm" is someone thinking, not agreeing, and must never save an entry.
@@ -162,6 +177,11 @@ function readNumber(tokens, start) {
     } else if (/^\d+(\.\d+)?$/.test(k) || NUMBERS.has(k)) {
       if (current !== null) break;
       current = (/^\d/.test(k) ? Number(k) : NUMBERS.get(k)) + mod;
+      mod = 0;
+      used += 1;
+    } else if (hundredsOf(k) !== null) {
+      if (current !== null) break;
+      total += (hundredsOf(k) + mod) * 100;
       mod = 0;
       used += 1;
     } else if (MULTIPLIERS.get(k) === 100) {

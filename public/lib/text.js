@@ -77,8 +77,12 @@ export function transliterateWord(word) {
       else if (i > 0 && prev && hasVowel(prev) && nextHasVowel) vowel = '';
       else vowel = 'a';
     }
+    // Spoken Marathi writes the "-a" ending with a final ं on a bare consonant:
+    // विकलं, दिलं, होतं are said like vikla, dila, hota, so the n is dropped there.
+    // Hindi's final ं always sits on a vowel sign (में, हैं, नहीं) and keeps its n.
+    const marathiEnding = u.nasal && u.vowel === null && !list[i + 1] && list.length > 1;
     u.out = vowel;
-    out += u.base + vowel + (u.nasal ? 'n' : '') + u.tail;
+    out += u.base + vowel + (u.nasal && !marathiEnding ? 'n' : '') + u.tail;
   });
   return out;
 }
