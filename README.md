@@ -1,13 +1,114 @@
-# BolKhata
+# BolKhata (बोलखाता)
 
-A voice-first udhaar and sales ledger for kirana shops, in Hindi, Marathi and English.
+A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in Hindi, Marathi, English or a mix, the app reads back what it understood, and saves only after they say "haan".
+
+> "Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho."
+>
+> **BolKhata:** "Ramesh Gupta ya Ramesh Yadav?"  →  "Gupta"
+>
+> **BolKhata:** "Ramesh Gupta: चीनी 2 किलो, तेल 1 पैकेट। कुल 340, 300 मिले, 40 उधार। सही है?"  →  "Haan"
+>
+> **BolKhata:** "लिख दिया। Ramesh Gupta का 160 रुपये बाकी है।"
+
+Built for **India Runs on Voice 2026** (Scaler × Wispr Flow), Small business track.
+
+## Why
+
+Most kirana shops still keep udhaar in a notebook or in memory. Billing apps need typing in the middle of a sale, so shopkeepers give up on them. Entries get written late, written wrong, or not at all, and that udhaar is lost. A shopkeeper is already talking to customers all day; BolKhata lets them keep the khata the same way.
 
 ## Run it
 
+You need Docker. No API key and no `.env` file are needed.
+
 ```bash
+git clone https://github.com/trupti328/bolkhata.git
+cd bolkhata
 docker compose up --build
 ```
 
-Then open http://localhost:3000 in Chrome.
+Open **http://localhost:3000 in Chrome** (or Edge) and allow the microphone.
 
-No API key is needed. See `.env.example` for the one optional setting.
+- The mic only works on `localhost` or `https`. If you open the app from another device by IP address, use the typed box instead.
+- Speech recognition uses the browser's built-in service, so it needs internet. Everything else works offline.
+- The app starts with a sample shop (15 items, 8 customers, some earlier entries). "नमूना दुकान फिर से" on the home screen resets it.
+
+Without Docker (Node 20 or newer, no packages to install):
+
+```bash
+npm start
+```
+
+## Try it
+
+Tap the mic and speak, or tap one of the example sentences on the home screen, or type in the box.
+
+| Say | What happens |
+|---|---|
+| Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho | Asks which Ramesh, then reads back total 340, 300 paid, 40 udhaar |
+| Pichla galat hai, teen kilo tha | Replaces the last entry: total 385, 85 udhaar. The old entry stays visible, marked removed |
+| Sunilne teen litre doodh ghetla, paise nantar deil | Marathi sale on full udhaar, read back in Marathi |
+| Sunita ko aadha kilo dal aur paav kilo chai patti, sab udhaar | 70 + 100 = 170 on Sunita's account |
+| Suresh ne apna 500 rupaye ka udhaar chuka diya | Payment: Suresh 800 → 300 |
+| Bees kilo cheeni aayi, 800 rupaye ki | Stock in: cheeni 40 → 60 kg |
+| Sunita ka kitna baaki hai? | "Sunita Deshmukh का 350 रुपये बाकी है।" Nothing saved |
+| Aaj kitna becha? / Aaj ka hisaab batao | Today's sales, cash and new udhaar |
+| Kaunsa maal khatam hone wala hai? / Kya mangwana hai? | Low stock and what to order |
+| Kiska sabse zyada udhaar baaki hai? | Suresh Jain, 800 |
+| Imran ne ek kilo atta liya, udhaar | Offers to open an account for the new customer |
+| Ek kilo | Asks "कौन सा सामान?" and saves nothing until answered |
+
+During a read-back you can say **haan / ho / theek hai / yes** to save, **nahi** to change something, a correction like **"nahi, teen kilo"**, or **cancel**.
+
+## How it works
+
+```
+mic → browser speech recognition (hi-IN / mr-IN / en-IN)
+    → parser: Devanagari to Latin letters, numbers, items, customers, what they want
+    → conversation: ask one missing thing, or read back and wait for "haan"
+    → ledger: price from the saved list, save, recalculate balances and stock
+    → reply on screen and spoken with the phone's own voice
+```
+
+Rules the code follows:
+
+- **No API key.** The sentence parser is plain JavaScript. Chrome's Hindi recognition returns Devanagari, which is turned into Latin letters (कितना → kitna) and matched on loose spellings, so cheeni, chini and चीनी are the same word.
+- **Never guess.** Customer, item, quantity, unit and price are never guessed. Two customers called Ramesh means a question, not a pick. Numbers must match exactly, so "saath" (60) and "saat" (7) are never confused.
+- **All maths in code.** Money is stored in paise and quantities in thousandths of a unit, so nothing drifts.
+- **Nothing is edited or deleted.** A correction adds a reversal and a new entry. Balances and stock are always recalculated from the entries.
+- **Save only after yes.** A new customer is created only when the shopkeeper confirms. "Hmm" is not a yes.
+
+## Project layout
+
+```
+server.js              small Node server, no npm packages
+public/
+  index.html, styles.css, app.js   screens
+  voice.js                         speech in and out (browser APIs)
+  lib/text.js                      Devanagari to Latin, spelling keys
+  lib/parser.js                    understanding one sentence
+  lib/dialog.js                    questions, read-back, corrections
+  lib/ledger.js                    entries, balances, stock
+  lib/seed.js                      sample shop
+  lib/replies.js, ui-text.js       Hindi, Marathi and English text
+test/                  ledger, parser and conversation tests
+```
+
+## Tests
+
+```bash
+node --test
+```
+
+85 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
+
+## Privacy
+
+Shop data (customers, balances, entries) stays in the browser on the device; there is no server database. Speech recognition is done by the browser's speech service. WhatsApp reminders open WhatsApp with a message ready to send, and the shopkeeper chooses whether to send it.
+
+## Known limits
+
+- Voice input needs Chrome or Edge and an internet connection. Offline, the app opens and typed entries work, but spoken entries cannot be saved for later.
+- Many phones have no Marathi voice, so Marathi replies are read with a Hindi voice.
+- Items must be in the list (add new ones in the सामान tab). Unknown items are named and never guessed.
+- One shop on one device. There is no sync between phones yet.
+- `LLM_API_KEY` in `.env.example` is reserved for an optional fallback for unusual sentences. The current version does not use it.
