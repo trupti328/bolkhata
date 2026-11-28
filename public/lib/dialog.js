@@ -26,25 +26,27 @@ const nameOf = (state, id, lang) => personName(L.findCustomer(state, id), lang);
 const spokenName = (customer, lang) => (lang !== 'en' && customer.local) || customer.name;
 const rupees = (paise) => paise / 100;
 
-export function respond(state, pending, text, { now = new Date(), lang = 'hi' } = {}) {
+// lang: the language on screen. lock: true when the shopkeeper picked a fixed
+// language (हिं / मरा / EN); then every reply uses it. Without a lock (Auto),
+// the reply follows the language that was spoken.
+// The outcome's `langSure` says whether the sentence clearly showed its language.
+export function respond(state, pending, text, { now = new Date(), lang = 'hi', lock = false } = {}) {
   const heard = String(text || '').trim();
   if (!pending) {
     const p = parseUtterance(heard, state);
-    const replyLang = p.langSure ? p.lang : lang;
-    return { lang: replyLang, ...start(state, heard, now, lang) };
+    const replyLang = lock || !p.langSure ? lang : p.lang;
+    return { lang: replyLang, langSure: p.langSure, ...start(state, heard, now, replyLang, p) };
   }
   const R = replies(pending.req.lang);
   const out = tokenize(heard).some((t) => CANCEL.has(t.key))
     ? result(state, null, R.cancelled, { cancelled: true })
     : pending.kind === 'ask' ? answer(state, pending, heard, now) : confirmTurn(state, pending, heard, now);
-  return { lang: pending.req.lang, ...out };
+  return { lang: pending.req.lang, langSure: false, ...out };
 }
 
 // ---------- a new sentence ----------
 
-function start(state, heard, now, uiLang) {
-  const p = parseUtterance(heard, state);
-  const lang = p.langSure ? p.lang : uiLang;
+function start(state, heard, now, lang, p) {
   const R = replies(lang);
   const base = { intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, heard, lang };
 

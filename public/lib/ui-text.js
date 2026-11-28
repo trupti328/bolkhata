@@ -4,6 +4,7 @@ export const UI = {
   hi: {
     title: 'बोलखाता',
     tagline: 'बोलो, खाता लिखो',
+    auto: 'ऑटो', autoHint: 'आप जिस भाषा में बोलेंगे, ऐप उसी में चलेगा',
     tabs: { home: 'खाता', customers: 'ग्राहक', stock: 'सामान', today: 'आज' },
     todaySales: 'आज की बिक्री', totalUdhaar: 'कुल उधार', lowStock: 'कम सामान',
     recent: 'पिछली 5 एंट्री', noEntries: 'अभी कोई एंट्री नहीं',
@@ -45,6 +46,7 @@ export const UI = {
   mr: {
     title: 'बोलखाता',
     tagline: 'बोला, खाते लिहा',
+    auto: 'ऑटो', autoHint: 'तुम्ही ज्या भाषेत बोलाल, अ‍ॅप त्याच भाषेत चालेल',
     tabs: { home: 'खाते', customers: 'ग्राहक', stock: 'माल', today: 'आज' },
     todaySales: 'आजची विक्री', totalUdhaar: 'एकूण उधारी', lowStock: 'कमी माल',
     recent: 'मागच्या 5 नोंदी', noEntries: 'अजून नोंद नाही',
@@ -86,6 +88,7 @@ export const UI = {
   en: {
     title: 'BolKhata',
     tagline: 'Speak, and the khata is written',
+    auto: 'Auto', autoHint: 'The app follows whichever language you speak',
     tabs: { home: 'Khata', customers: 'Customers', stock: 'Stock', today: 'Today' },
     todaySales: "Today's sales", totalUdhaar: 'Total udhaar', lowStock: 'Low stock',
     recent: 'Last 5 entries', noEntries: 'No entries yet',

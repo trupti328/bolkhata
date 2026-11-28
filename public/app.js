@@ -11,9 +11,9 @@ import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
+import { MODES, LANGS, startLang, followSpeech } from './lib/lang.js';
 
 const STORE = 'bolkhata.v1';
-const LANGS = ['hi', 'mr', 'en'];
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -40,11 +40,15 @@ function saveState(state) {
   try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage full or blocked: keep working in memory */ }
 }
 
+// Language mode: 'auto' follows the language spoken; 'hi' / 'mr' / 'en' lock it.
+const storedMode = localStorage.getItem('bolkhata.langMode');
+const langMode = MODES.includes(storedMode) ? storedMode : 'auto';
 const storedLang = localStorage.getItem('bolkhata.lang');
 const app = {
   state: loadState(),
   pending: null,
-  lang: LANGS.includes(storedLang) ? storedLang : 'hi',
+  langMode,
+  lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : startLang(navigator.languages || [navigator.language]),
   muted: localStorage.getItem('bolkhata.muted') === '1',
   view: 'home',
   status: 'idle',
@@ -70,7 +74,14 @@ function render() {
 function renderHeader() {
   document.querySelector('.brand h1').textContent = t().title;
   $('tagline').textContent = t().tagline;
-  document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === app.lang)));
+  document.querySelectorAll('[data-lang]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.lang === app.langMode));
+    // In Auto, underline the language it is following right now.
+    b.classList.toggle('following', app.langMode === 'auto' && b.dataset.lang === app.lang);
+  });
+  const auto = document.querySelector('[data-lang="auto"]');
+  auto.textContent = t().auto;
+  auto.title = t().autoHint;
   $('langs').setAttribute('aria-label', t().language);
   const mute = $('mute');
   mute.textContent = app.muted ? '🔇' : '🔊';
@@ -336,7 +347,12 @@ function onCardChange(event) {
 
 // ---------- talking ----------
 
-function applyOutcome(out) {
+function applyOutcome(out, { follow = true } = {}) {
+  const followed = follow ? followSpeech(app.langMode, app.lang, out) : app.lang;
+  if (followed !== app.lang) {
+    app.lang = followed;
+    localStorage.setItem('bolkhata.lang', followed);
+  }
   const changed = out.state !== app.state;
   app.state = out.state;
   app.pending = out.pending;
@@ -371,7 +387,9 @@ function pickBest(guesses) {
   return guesses.find((g) => parseUtterance(g, app.state).intent !== 'unknown') || guesses[0];
 }
 
-async function handleUtterance(text, { voice }) {
+// follow: false for the example buttons. Tapping an example is not choosing a
+// language, so the reply stays in the language on screen and nothing switches.
+async function handleUtterance(text, { voice, follow = true }) {
   const heard = String(text || '').trim();
   if (!heard) return;
   app.heard = heard;
@@ -380,12 +398,12 @@ async function handleUtterance(text, { voice }) {
   renderDock();
   let out;
   try {
-    out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang });
+    out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang, lock: app.langMode !== 'auto' || !follow });
   } catch (err) {
     console.error(err);
     out = { state: app.state, pending: null, say: t().error, lang: app.lang };
   }
-  applyOutcome(out);
+  applyOutcome(out, { follow });
   await sayAloud(out.say, out.lang || app.lang);
   // Keep the conversation going hands-free: listen for the answer by itself.
   const p = app.pending;
@@ -494,14 +512,16 @@ document.addEventListener('click', (event) => {
     $('view').scrollTop = 0;
   } else if (lang) {
     stopListening();
-    app.lang = lang;
-    localStorage.setItem('bolkhata.lang', lang);
+    app.langMode = lang;
+    localStorage.setItem('bolkhata.langMode', lang);
+    if (lang !== 'auto') app.lang = lang;
+    localStorage.setItem('bolkhata.lang', app.lang);
     render();
   } else if (customer) {
     app.openCustomer = app.openCustomer === customer ? null : customer;
     renderView();
   } else if (example !== undefined) {
-    handleUtterance(t().examples[Number(example)], { voice: false });
+    handleUtterance(t().examples[Number(example)], { voice: false, follow: false });
   } else if (action === 'save') onSave();
   else if (action === 'cancel') onCancel();
   else if (action === 'paid-all') editCard((req) => { req.paidMode = 'all'; });

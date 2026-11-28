@@ -49,8 +49,10 @@ button { cursor: pointer; }
 .top-actions { display: flex; align-items: center; gap: 8px; }
 .langs { display: flex; background: rgba(255, 255, 255, 0.12); border-radius: 999px; padding: 3px; }
 .langs button {
-  border: 0; background: transparent; color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 14px; min-width: 40px;
+  border: 0; background: transparent; color: #fff; padding: 4px 8px; border-radius: 999px; font-size: 14px; min-width: 34px;
 }
+/* In Auto, the language currently being followed is underlined. */
+.langs button.following { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .langs button[aria-pressed="true"] { background: #fff; color: var(--green); font-weight: 700; }
 .icon-btn { border: 0; background: rgba(255, 255, 255, 0.12); color: #fff; width: 36px; height: 36px; border-radius: 50%; font-size: 17px; }
 .offline-dot { font-size: 12px; background: var(--amber); color: #fff; padding: 2px 8px; border-radius: 999px; }

@@ -59,7 +59,7 @@ Tap the mic and speak, or tap one of the example sentences on the home screen, o
 | Imran ne ek kilo atta liya, udhaar | Offers to open an account for the new customer |
 | Ek kilo | Asks "कौन सा सामान?" and saves nothing until answered |
 
-Pick **हिं / मरा / EN** at the top: labels, replies, customer names and times all follow it. Only the quoted line under each entry stays exactly as it was heard, because it is the record of what was said.
+The language follows you. In **ऑटो / Auto** (the default) the app starts in the phone's language, notices which language you actually speak (Hindi, Marathi or English), and switches the screen, the replies and the listening to it. Pick **हिं / मरा / EN** to lock one language instead. Labels, replies, customer names and times all follow the language. Only the quoted line under each entry stays exactly as it was heard, because it is the record of what was said.
 
 During a read-back you can say **haan / ho / theek hai / yes** to save, **nahi** to change something, a correction like **"nahi, teen kilo"**, or **cancel**.
 
@@ -103,7 +103,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-131 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
+137 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 
