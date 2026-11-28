@@ -14,6 +14,9 @@ import { tokenize, phoneticKey } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL } from './format.js';
 
+// "चीनी कितने किलो?": the unit carries the grammar, so no item needs a gender.
+const askQuantity = (R, item, lang) => R.askQuantity(itemName(item, lang), UNIT_LABEL[item?.unit]?.[lang]);
+
 export const MAX_QUESTIONS = 2;
 const CANCEL = new Set(['cancel', 'radd', 'rehne', 'rahne', 'chhodo', 'chodo', 'chod', 'band', 'stop', 'jaane'].map(phoneticKey));
 const DIMENSION = { kg: 'mass', g: 'mass', litre: 'volume', ml: 'volume', piece: 'count', dozen: 'count', packet: 'count' };
@@ -147,7 +150,7 @@ function advance(state, req, questions, now) {
       return ask('item', R.askItem, { lineIndex: orphan });
     }
     const noQty = req.lines.findIndex((l) => l.q == null && l.amount == null);
-    if (noQty >= 0) return ask('quantity', R.askQuantity(itemName(itemOf(state, req.lines[noQty].itemId), req.lang)), { lineIndex: noQty });
+    if (noQty >= 0) return ask('quantity', askQuantity(R, itemOf(state, req.lines[noQty].itemId), req.lang), { lineIndex: noQty });
     if (!req.paidMode) {
       // Udhaar needs a name. With no customer named, the sale can only be cash.
       if (!req.customer) req = { ...req, paidMode: 'all', cash: true };
@@ -159,7 +162,7 @@ function advance(state, req, questions, now) {
     if (req.amount == null) return ask('amount', R.askAmount);
   } else if (req.intent === 'stock_in') {
     const noQty = req.lines.findIndex((l) => l.q == null);
-    if (noQty >= 0) return ask('quantity', R.askQuantity(itemName(itemOf(state, req.lines[noQty].itemId), req.lang)), { lineIndex: noQty });
+    if (noQty >= 0) return ask('quantity', askQuantity(R, itemOf(state, req.lines[noQty].itemId), req.lang), { lineIndex: noQty });
   }
 
   let built;

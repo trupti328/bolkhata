@@ -90,8 +90,8 @@ test('questions are answered straight away and change nothing', () => {
 test('stock questions are answered aloud and open the Stock tab', () => {
   const before = fresh();
   for (const [q, expected, lang] of [
-    ['cheeni kitni bachi hai', 'चीनी 40 किलो बचा है।', 'hi'],
-    ['atta kitna bacha hai', 'आटा 4 किलो बचा है। कम है, मंगवा लीजिए।', 'hi'],
+    ['cheeni kitni bachi hai', 'स्टॉक में चीनी 40 किलो है।', 'hi'],
+    ['atta kitna bacha hai', 'स्टॉक में आटा 4 किलो है। कम है, मंगवा लीजिए।', 'hi'],
     ['How much sugar is left?', '40 kg of Sugar left.', 'en'],
     ['What available in the stocks right now', '15 items in stock. Running low: Atta 4 kg, Salt 3 packets. The full list is on screen.', 'en'],
     ['Is milk available?', '20 litres of Milk left.', 'en'],
@@ -157,9 +157,16 @@ test('Suresh pays 500: 800 -> 300', () => {
 
 test('stock in: 20 kg cheeni arrives for 800, stock 40 -> 60, price unchanged', () => {
   const t = talk(['Bees kilo cheeni aayi, 800 rupaye ki', 'haan']);
-  assert.match(t.said[0], /चीनी 20 किलो आया, 800 रुपये का/);
+  assert.match(t.said[0], /माल आया: चीनी 20 किलो, 800 रुपये का/);
   assert.equal(stock(t.state, 'cheeni'), 60);
   assert.equal(t.state.items.find((i) => i.key === 'cheeni').price, 4500);
+});
+
+test('Hindi replies never depend on item gender: cheeni (f) and tel (m) read the same way', () => {
+  assert.equal(talk(['Sunita ko cheeni, sab udhaar'], fresh()).said[0], 'चीनी कितने किलो?');
+  assert.equal(talk(['Sunita ko tel, sab udhaar'], fresh()).said[0], 'तेल कितने पैकेट?');
+  assert.equal(talk(['Kaunsa maal khatam hone wala hai?']).said[0], 'इनका स्टॉक कम है: आटा 4 किलो, नमक 3 पैकेट।');
+  assert.match(talk(['Aaj sabse zyada kya bika?']).said[0], /^आज सबसे ज़्यादा बिकने वाला सामान: \S.*, [\d,]+ रुपये का।$/);
 });
 
 test('new customer Imran: offered, created only after haan', () => {
