@@ -10,6 +10,8 @@ A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in
 >
 > **BolKhata:** "लिख दिया। रमेश गुप्ता का 160 रुपये बाकी है।"
 
+**Try it live: https://trupti328.github.io/bolkhata/** (Chrome on Android or desktop; allow the microphone)
+
 Built for **India Runs on Voice 2026** (Scaler × Wispr Flow), Small business track.
 
 ## Why
@@ -31,6 +33,8 @@ Open **http://localhost:3000 in Chrome** (or Edge) and allow the microphone.
 - The mic only works on `localhost` or `https`. If you open the app from another device by IP address, use the typed box instead.
 - Speech recognition uses the browser's built-in service, so it needs internet. Everything else works offline.
 - The app starts with a sample shop (15 items, 8 customers, some earlier entries). "नमूना दुकान फिर से" on the home screen resets it.
+
+The live link above is the same app, published by GitHub Actions after all tests pass. The microphone needs `https` or `localhost`, which is why the live link works on a phone and a laptop's Wi-Fi address does not.
 
 Without Docker (Node 20 or newer, no packages to install):
 
