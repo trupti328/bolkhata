@@ -5,7 +5,7 @@
 // Result shape:
 //   { intent, lang, customer, lines, paidMode, paid, amount, cost, correction, missing }
 //   intent:   sale | payment | stock_in | ask_balance | ask_today | ask_day_summary |
-//             ask_low_stock | ask_reorder | ask_top_item | ask_top_debtor | ask_price |
+//             ask_low_stock | ask_reorder | ask_top_item | ask_top_debtor | ask_price | ask_stock |
 //             correct_last | unknown
 //   customer: null | { status: 'matched', id } | { status: 'ambiguous', ids, spoken }
 //             | { status: 'new', name }
@@ -63,15 +63,20 @@ const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'p
 const PAISE = keySet(['paise', 'paisa', 'money', 'paisa']);
 const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'mangaya', 'mangwaya', 'mangvaya', 'arrived', 'supplier']);
 const QUESTION = keySet(['kitna', 'kitne', 'kitni', 'kiti', 'kevdha', 'how', 'much', 'kya', 'kay', 'kaay', 'kaunsa', 'kaun', 'konta', 'konte', 'kiska', 'kiske', 'konache', 'kunache', 'which', 'who', 'what']);
-const STOCK_WORDS = keySet(['maal', 'stock', 'saman', 'samaan', 'items', 'cheez', 'cheezein']);
+const STOCK_WORDS = keySet(['maal', 'stock', 'stocks', 'saman', 'samaan', 'items', 'cheez', 'cheezein', 'inventory']);
+// "How much is left / available?" Hindi, Marathi (urla, shillak) and English.
+const STOCK_LEFT = keySet(['bacha', 'bachi', 'bache', 'bachaa', 'urla', 'urli', 'urle', 'shillak', 'left', 'remaining', 'available', 'availability']);
+const SHOW = keySet(['batao', 'bata', 'bataiye', 'dikhao', 'dikha', 'sanga', 'sang', 'dakhva', 'show', 'list', 'check', 'tell']);
+// Words that really mean udhaar. ("baaki" alone can also mean "left over".)
+const CREDIT = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'credit', 'khata', 'khate', 'khaate']);
 const PRICE = keySet(['daam', 'dam', 'rate', 'bhav', 'bhaav', 'kimat', 'keemat', 'price']);
-const BALANCE = keySet(['baaki', 'baki', 'bakaya', 'udhaar', 'udhar', 'balance', 'dena', 'dene', 'hisaab', 'hisab', 'khata', 'owe', 'owes', 'due']);
+const BALANCE = keySet(['baaki', 'baki', 'bakaya', 'udhaar', 'udhar', 'balance', 'dena', 'dene', 'hisaab', 'hisab', 'khata', 'owe', 'owes', 'due', 'pending', 'outstanding']);
 const TODAY = keySet(['aaj', 'aj', 'today', 'aajchi', 'aajcha', 'aajchya']);
-const SOLD = keySet(['becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'vikri', 'vikla', 'vikle', 'sale', 'sales', 'kamai', 'dhanda', 'galla', 'collection', 'sold']);
+const SOLD = keySet(['becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'vikri', 'vikla', 'vikle', 'sale', 'sales', 'kamai', 'dhanda', 'galla', 'collection', 'sold', 'sell', 'selling', 'earned', 'earning']);
 const SUMMARY = keySet(['hisaab', 'hisab', 'summary', 'hishob']);
-const LOW = keySet(['khatam', 'khatm', 'kam', 'kami', 'sampla', 'sanpla', 'sampat', 'sanpat', 'sampnar', 'sanpnar', 'low', 'finished', 'ending']);
-const REORDER = keySet(['mangwana', 'mangana', 'mangvana', 'mangwane', 'mangvayche', 'magvayche', 'aanayche', 'order', 'kharidna', 'lana', 'reorder']);
-const TOP = keySet(['sabse', 'sabase', 'zyada', 'jyada', 'jada', 'jast', 'saglyat', 'most']);
+const LOW = keySet(['khatam', 'khatm', 'kam', 'kami', 'sampla', 'sanpla', 'sampat', 'sanpat', 'sampnar', 'sanpnar', 'low', 'finished', 'ending', 'out', 'finishing', 'short']);
+const REORDER = keySet(['mangwana', 'mangana', 'mangvana', 'mangwane', 'mangvayche', 'magvayche', 'aanayche', 'order', 'kharidna', 'lana', 'reorder', 'restock', 'buy']);
+const TOP = keySet(['sabse', 'sabase', 'zyada', 'jyada', 'jada', 'jast', 'saglyat', 'most', 'best', 'highest', 'maximum', 'top']);
 const WHO = keySet(['kiska', 'kiske', 'kiski', 'konache', 'kunache', 'kunacha', 'who', 'whose']);
 const CORRECTION = keySet(['pichla', 'pichhla', 'pichli', 'pichhli', 'pichle', 'pichhle', 'last', 'aakhri', 'akhri', 'magcha', 'maghcha',
   'galat', 'galti', 'chuk', 'chukla', 'chukicha', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
@@ -84,8 +89,10 @@ const PARTICLES = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'kade', 'ji'
 const NAME_SUFFIXES = ['ne', 'la', 'na', 'ni', 'chi', 'cha', 'che', 'chya', 'ka', 'ki', 'ke', 'ko', 'kade', 'ji'].map(phoneticKey);
 const ORDINALS = keyMap([[0, ['pehla', 'pehle', 'pahila', 'pahile', 'first']], [1, ['dusra', 'doosra', 'dusre', 'dusara', 'second']]]);
 const PAST = keySet(['tha', 'thi', 'the', 'hota', 'hoti', 'hote']);
-const ENGLISH = keySet(['bought', 'took', 'paid', 'gave', 'how', 'much', 'today', 'sold', 'owes', 'balance', 'the', 'and', 'what', 'is', 'of']);
-const HINDI_GLUE = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'liya', 'liye', 'diye', 'hai', 'aur', 'kitna', 'baaki', 'udhaar']);
+const ENGLISH = keySet(['bought', 'took', 'paid', 'gave', 'how', 'much', 'today', 'sold', 'owes', 'owe', 'balance', 'the', 'and', 'what', 'is', 'of',
+  'left', 'available', 'stock', 'stocks', 'show', 'should', 'does', 'did', 'are', 'running', 'which', 'who', 'sell']);
+const HINDI_GLUE = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'liya', 'liye', 'diye', 'hai', 'aur', 'kitna', 'kitni', 'kitne', 'baaki', 'udhaar',
+  'kya', 'batao', 'bataiye', 'dikhao', 'bacha', 'bachi', 'bache', 'maal', 'mein']);
 const MARATHI = keySet(['ghetla', 'ghetli', 'ghetle', 'dile', 'dila', 'dili', 'nantar', 'deil', 'ahe', 'aahe', 'kiti', 'aala', 'aali',
   'sampla', 'sanpla', 'pahije', 'magvayche', 'ani', 'aani', 'mala', 'tyane', 'tine', 'zala', 'jhala', 'saglyat', 'jast', 'vikla',
   'konta', 'konache', 'kunache', 'barobar', 'nako', 'chukicha', 'hoy', 'rokh', 'udhari', 'aajchi', 'aajcha', 'hishob', 'kevdha']);
@@ -241,7 +248,8 @@ function isVocabulary(token, tag) {
   const k = token.key;
   return Boolean(tag) || FUNCTION.has(k) || NUMBERS.has(k) || MONEY.has(k) || PAID.has(k) || UDHAAR.has(k) || STOCK_IN.has(k)
     || QUESTION.has(k) || BALANCE.has(k) || TODAY.has(k) || SOLD.has(k) || LOW.has(k) || REORDER.has(k) || YES.has(k)
-    || NO.has(k) || CORRECTION.has(k) || CASH.has(k) || ALL.has(k) || LATER.has(k) || CONNECT.has(k) || UNITS.has(k) || /\d/.test(k);
+    || NO.has(k) || CORRECTION.has(k) || CASH.has(k) || ALL.has(k) || LATER.has(k) || CONNECT.has(k) || UNITS.has(k) || /\d/.test(k)
+    || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k);
 }
 
 const capitalise = (word) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -407,8 +415,19 @@ export function parseUtterance(text, state) {
     const item = tags.find((t) => t?.type === 'item');
     return { ...result, intent: 'ask_price', lines: [{ itemId: item.itemId, spoken: '', q: null, amount: null }] };
   }
-  if (has(REORDER) && !result.customer) return { ...result, intent: 'ask_reorder' };
+  const hasQuantity = tags.some((t) => t?.type === 'num');
+  if (has(REORDER) && !result.customer && !hasQuantity) return { ...result, intent: 'ask_reorder' };
   if (has(LOW) && !hasItems && !result.customer && (has(QUESTION) || has(STOCK_WORDS))) return { ...result, intent: 'ask_low_stock' };
+
+  // How much is in stock: "cheeni kitni bachi hai", "How much sugar is left?", "stock batao".
+  // An item with a question but no quantity, no customer and no money is never a sale.
+  if (!result.customer && !hasQuantity && !has(PAID) && !has(CREDIT)) {
+    if (hasItems && (has(STOCK_LEFT) || has(QUESTION) || has(STOCK_WORDS))) {
+      const ids = [...new Set(tags.filter((t) => t?.type === 'item').map((t) => t.itemId))];
+      return { ...result, intent: 'ask_stock', lines: ids.map((itemId) => ({ itemId, spoken: '', q: null, amount: null })) };
+    }
+    if (!hasItems && (has(STOCK_WORDS) || has(STOCK_LEFT)) && (has(QUESTION) || has(SHOW))) return { ...result, intent: 'ask_stock' };
+  }
   if (has(QUESTION) && has(BALANCE) && !hasItems && !readMoney(tokens, tags, new Set()).some((m) => m.marked)) {
     result.intent = 'ask_balance';
     if (!result.customer) {

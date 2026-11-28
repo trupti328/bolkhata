@@ -34,6 +34,7 @@ export const UI = {
     examples: [
       'रमेश ने दो किलो चीनी और एक तेल का पैकेट लिया, 300 दिए, बाकी उधार',
       'सुनीता का कितना बाकी है?',
+      'चीनी कितनी बची है?',
       'आज कितना बेचा?',
       'कौनसा माल खत्म होने वाला है?',
     ],
@@ -73,6 +74,7 @@ export const UI = {
     examples: [
       'सुनीलने तीन लिटर दूध घेतले, पैसे नंतर देईल',
       'सुनीताचे किती बाकी आहे?',
+      'साखर किती शिल्लक आहे?',
       'आज किती विक्री झाली?',
       'काय मागवायचे आहे?',
     ],
@@ -112,8 +114,9 @@ export const UI = {
     examples: [
       'Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar',
       'How much does Sunita owe?',
-      'Aaj kitna becha?',
-      'Kya mangwana hai?',
+      'How much sugar is left?',
+      'How much did I sell today?',
+      'What should I order?',
     ],
     addItem: 'Add a new item', itemName: 'Name (e.g. kaju)', unit: 'Unit', add: 'Add',
     cancelQuestion: 'Cancel',

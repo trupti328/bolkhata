@@ -35,7 +35,10 @@ export function qty(q, unit, lang = 'hi') {
   if (unit === 'kg' && q < Q && q % 250 !== 0) return `${q} ${UNIT_LABEL.g[lang]}`;
   if (unit === 'litre' && q < Q && q % 250 !== 0) return `${q} ${UNIT_LABEL.ml[lang]}`;
   const n = Math.round((q / Q) * 1000) / 1000;
-  return `${n} ${UNIT_LABEL[unit]?.[lang] ?? unit}`;
+  const label = UNIT_LABEL[unit]?.[lang] ?? unit;
+  // English needs plurals ("3 packets"); Hindi and Marathi labels stay the same.
+  const plural = { packet: 'packets', litre: 'litres', pc: 'pcs' };
+  return `${n} ${lang === 'en' && n !== 1 && plural[label] ? plural[label] : label}`;
 }
 
 export const itemName = (item, lang = 'hi') => item?.names?.[lang] || item?.names?.en || item?.key || '?';

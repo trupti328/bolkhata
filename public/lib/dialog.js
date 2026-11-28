@@ -65,6 +65,18 @@ function start(state, heard, now, uiLang) {
       const list = L.reorderList(state).map(({ item, order }) => `${itemName(item, lang)} ${qty(order, item.unit, lang)}`).join(', ');
       return result(state, null, R.reorder(list), { show: { view: 'stock' } });
     }
+    case 'ask_stock': {
+      const levels = L.stockLevels(state);
+      if (p.lines.length) {
+        // "cheeni kitni bachi hai": the exact amount for each item asked about.
+        const items = p.lines.map((l) => itemOf(state, l.itemId));
+        const said = items.map((item) => R.stockItem(itemName(item, lang), qty(levels.get(item.id), item.unit, lang), levels.get(item.id) <= item.reorderAt * L.Q));
+        return result(state, null, said.join(' '), { show: { view: 'stock' } });
+      }
+      // "stock batao": a short summary aloud; the full list is on the Stock tab.
+      const low = L.lowStock(state).map(({ item, q }) => `${itemName(item, lang)} ${qty(q, item.unit, lang)}`).join(', ');
+      return result(state, null, R.stockAll(state.items.length, low), { show: { view: 'stock' } });
+    }
     case 'ask_top_item': {
       const top = L.topItems(state, now)[0];
       return result(state, null, top ? R.topItem(itemName(top.item, lang), money(top.amount)) : R.topItem(null), { show: { view: 'today' } });

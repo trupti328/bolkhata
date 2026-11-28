@@ -87,6 +87,24 @@ test('questions are answered straight away and change nothing', () => {
   }
 });
 
+test('stock questions are answered aloud and open the Stock tab', () => {
+  const before = fresh();
+  for (const [q, expected, lang] of [
+    ['cheeni kitni bachi hai', 'चीनी 40 किलो बचा है।', 'hi'],
+    ['atta kitna bacha hai', 'आटा 4 किलो बचा है। कम है, मंगवा लीजिए।', 'hi'],
+    ['How much sugar is left?', '40 kg of Sugar left.', 'en'],
+    ['What available in the stocks right now', '15 items in stock. Running low: Atta 4 kg, Salt 3 packets. The full list is on screen.', 'en'],
+    ['Is milk available?', '20 litres of Milk left.', 'en'],
+    ['stock batao', '15 तरह का सामान है। कम है: आटा 4 किलो, नमक 3 पैकेट। पूरी सूची स्क्रीन पर है।', 'hi'],
+  ]) {
+    const t = talk([q], before, lang);
+    assert.equal(t.said[0], expected, q);
+    assert.equal(t.pending, null, q);
+    assert.deepEqual(t.last.show, { view: 'stock' }, q);
+    assert.equal(t.state.entries.length, before.entries.length, q);
+  }
+});
+
 test('"Ramesh ne 200 diye": asks which, then Yadav 500 -> 300', () => {
   const t = talk(['Ramesh ne 200 diye', 'Yadav', 'haan']);
   assert.match(t.said[0], /\?$/);

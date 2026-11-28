@@ -153,6 +153,60 @@ for (const [text, intent] of [
   test(`question: ${text}`, () => assert.equal(parse(text).intent, intent));
 }
 
+// ---- how much is in stock (found in the first real voice test) ----
+
+for (const [text, keys, lang] of [
+  ['How much sugar is left?', ['cheeni'], 'en'],
+  ['cheeni kitni bachi hai', ['cheeni'], 'hi'],
+  ['चीनी कितनी बची है?', ['cheeni'], 'hi'],
+  ['cheeni kitni baaki hai', ['cheeni'], 'hi'],
+  ['sakhar kiti shillak ahe', ['cheeni'], 'mr'],
+  ['cheeni aur tel kitna bacha hai', ['cheeni', 'tel'], 'hi'],
+  ['Is milk available?', ['doodh'], 'en'],
+]) {
+  test(`stock of an item, never a sale: ${text}`, () => {
+    const r = parse(text);
+    assert.equal(r.intent, 'ask_stock');
+    assert.deepEqual(r.lines.map((l) => l.itemId), keys.map(iid));
+    assert.equal(r.lang, lang);
+  });
+}
+
+for (const [text, lang] of [
+  ['What available in the stocks right now', 'en'],
+  ['Show me the stock', 'en'],
+  ['stock batao', 'hi'],
+  ['kya kya maal hai', 'hi'],
+  ['माल कितना है', 'hi'],
+]) {
+  test(`whole stock: ${text}`, () => {
+    const r = parse(text);
+    assert.equal(r.intent, 'ask_stock');
+    assert.deepEqual(r.lines, []);
+    assert.equal(r.lang, lang);
+  });
+}
+
+for (const [text, intent] of [
+  ['What is running out?', 'ask_low_stock'],
+  ['Which items are running low?', 'ask_low_stock'],
+  ['How much did I sell today?', 'ask_today'],
+  ['What should I order?', 'ask_reorder'],
+  ['cheeni mangwana hai', 'ask_reorder'],
+  ['Who owes the most?', 'ask_top_debtor'],
+  ['What sold the most today?', 'ask_top_item'],
+  ['How much does Ramesh Yadav owe?', 'ask_balance'],
+]) {
+  test(`English and everyday questions: ${text}`, () => assert.equal(parse(text).intent, intent));
+}
+
+test('a stock question does not swallow real sales', () => {
+  assert.equal(parse('Ramesh Gupta ne cheeni li').intent, 'sale');
+  assert.equal(parse('cheeni do kilo, cash').intent, 'sale');
+  assert.equal(parse('Ramesh Gupta bought 2 kg sugar and paid 50').intent, 'sale');
+  assert.equal(parse('Sunita ka kitna baaki hai?').intent, 'ask_balance');
+});
+
 // ---- never guess ----
 
 test('"Ek kilo." alone asks for the item and saves nothing', () => {

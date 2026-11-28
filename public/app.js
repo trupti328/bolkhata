@@ -114,7 +114,8 @@ function homeView() {
   const u = t();
   const day = L.dayStats(s, new Date());
   const low = L.lowStock(s);
-  const examples = app.reply ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
+  // Examples show on first open, and again whenever a sentence was not understood.
+  const examples = app.reply && !app.showExamples ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
   const recent = L.visibleEntries(s, { limit: 5 });
   return `<div class="stats">
       <button type="button" class="stat" data-go="today"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></button>
@@ -329,6 +330,8 @@ function applyOutcome(out) {
   app.state = out.state;
   app.pending = out.pending;
   app.reply = out.say;
+  app.showExamples = Boolean(out.notUnderstood);
+  if (out.notUnderstood && !app.pending) app.view = 'home';
   if (changed) saveState(app.state);
   if (out.show && !out.saved) {
     app.view = out.show.view;
