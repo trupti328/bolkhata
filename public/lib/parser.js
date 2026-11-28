@@ -5,7 +5,7 @@
 // Result shape:
 //   { intent, lang, customer, lines, paidMode, paid, amount, cost, correction, missing }
 //   intent:   sale | payment | stock_in | ask_balance | ask_today | ask_day_summary |
-//             ask_low_stock | ask_reorder | ask_top_item | ask_top_debtor | ask_price | ask_stock |
+//             ask_low_stock | ask_reorder | ask_top_item | ask_top_debtor | ask_debtors | ask_price | ask_stock |
 //             correct_last | unknown
 //   customer: null | { status: 'matched', id } | { status: 'ambiguous', ids, spoken }
 //             | { status: 'new', name }
@@ -67,6 +67,12 @@ const STOCK_WORDS = keySet(['maal', 'stock', 'stocks', 'saman', 'samaan', 'items
 // "How much is left / available?" Hindi, Marathi (urla, shillak) and English.
 const STOCK_LEFT = keySet(['bacha', 'bachi', 'bache', 'bachaa', 'urla', 'urli', 'urle', 'shillak', 'left', 'remaining', 'available', 'availability']);
 const SHOW = keySet(['batao', 'bata', 'bataiye', 'dikhao', 'dikha', 'sanga', 'sang', 'dakhva', 'show', 'list', 'check', 'tell']);
+// "Which customers owe money?": words for people, for everyone, and for a list of names.
+const PEOPLE = keySet(['grahak', 'grahakon', 'grahako', 'grahakanche', 'grahakancha', 'grahakanchi', 'customer', 'customers',
+  'log', 'logon', 'logo', 'lok', 'lokanche', 'lokancha', 'walon', 'valon', 'valyanche', 'people']);
+const EVERYONE = keySet(['sabka', 'sabke', 'sabki', 'sabhi', 'sabhika', 'sabhike', 'saglyanche', 'sagalyanche', 'saglyancha', 'sagalyancha',
+  'everyone', 'everybody', 'all']);
+const NAMES = keySet(['naam', 'nam', 'naav', 'nav', 'nave', 'names', 'name', 'list', 'yadi', 'suchi']);
 // Words that really mean udhaar. ("baaki" alone can also mean "left over".)
 const CREDIT = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'credit', 'khata', 'khate', 'khaate']);
 const PRICE = keySet(['daam', 'dam', 'rate', 'bhav', 'bhaav', 'kimat', 'keemat', 'price']);
@@ -77,7 +83,7 @@ const SUMMARY = keySet(['hisaab', 'hisab', 'summary', 'hishob']);
 const LOW = keySet(['khatam', 'khatm', 'kam', 'kami', 'sampla', 'sanpla', 'sampat', 'sanpat', 'sampnar', 'sanpnar', 'low', 'finished', 'ending', 'out', 'finishing', 'short']);
 const REORDER = keySet(['mangwana', 'mangana', 'mangvana', 'mangwane', 'mangvayche', 'magvayche', 'aanayche', 'order', 'kharidna', 'lana', 'reorder', 'restock', 'buy']);
 const TOP = keySet(['sabse', 'sabase', 'zyada', 'jyada', 'jada', 'jast', 'saglyat', 'most', 'best', 'highest', 'maximum', 'top']);
-const WHO = keySet(['kiska', 'kiske', 'kiski', 'konache', 'kunache', 'kunacha', 'who', 'whose']);
+const WHO = keySet(['kiska', 'kiske', 'kiski', 'kis', 'kaun', 'kon', 'konache', 'kunache', 'kunacha', 'konakonache', 'kunakunache', 'who', 'whose']);
 const CORRECTION = keySet(['pichla', 'pichhla', 'pichli', 'pichhli', 'pichle', 'pichhle', 'last', 'aakhri', 'akhri', 'magcha', 'maghcha',
   'galat', 'galti', 'chuk', 'chukla', 'chukicha', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
 const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 'theek', 'thik', 'sahi', 'ho', 'hoy', 'hoi', 'barobar',
@@ -95,14 +101,18 @@ const HINDI_GLUE = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'liya', 'liye', 'diye',
   'kya', 'batao', 'bataiye', 'dikhao', 'bacha', 'bachi', 'bache', 'maal', 'mein']);
 const MARATHI = keySet(['ghetla', 'ghetli', 'ghetle', 'dile', 'dila', 'dili', 'nantar', 'deil', 'ahe', 'aahe', 'kiti', 'aala', 'aali',
   'sampla', 'sanpla', 'pahije', 'magvayche', 'ani', 'aani', 'mala', 'tyane', 'tine', 'zala', 'jhala', 'saglyat', 'jast', 'vikla',
-  'konta', 'konache', 'kunache', 'barobar', 'nako', 'chukicha', 'hoy', 'rokh', 'udhari', 'aajchi', 'aajcha', 'hishob', 'kevdha']);
+  'konta', 'konache', 'kunache', 'barobar', 'nako', 'chukicha', 'hoy', 'rokh', 'udhari', 'aajchi', 'aajcha', 'hishob', 'kevdha',
+  'ahet', 'aahet', 'sanga', 'sangta', 'nave', 'dyayche', 'dyache', 'grahakanche', 'saglyanche', 'sagalyanche', 'shillak', 'urle', 'kay', 'aahe']);
 
 // Words that are never a customer's name.
 const FUNCTION = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'aur', 'and', 'ani', 'aani', 'va', 'hai', 'he', 'ahe', 'aahe', 'tha', 'thi', 'the',
   'mein', 'me', 'madhe', 'apna', 'apni', 'apne', 'unhone', 'usne', 'maine', 'mai', 'mi', 'mala', 'kal', 'abhi', 'ab', 'bhi', 'pan', 'pn',
   'ji', 'bhai', 'didi', 'tai', 'kaka', 'kaki', 'mausi', 'saab', 'sahab', 'karo', 'kar', 'do', 'likh', 'likho', 'lo', 'liya', 'liye', 'li',
   'le', 'gaya', 'gayi', 'gaye', 'kharida', 'kharidi', 'kharide', 'nela', 'neli', 'ghetla', 'ghetli', 'ghetle', 'ek', 'paise', 'paisa',
-  'saman', 'samaan', 'cheez', 'mal', 'total', 'bill', 'aaj', 'kitna', 'baki', 'kuch', 'nahi', 'haan', 'customer', 'koi', 'uska', 'uske', 'unka']);
+  'saman', 'samaan', 'cheez', 'mal', 'total', 'bill', 'aaj', 'kitna', 'baki', 'kuch', 'nahi', 'haan', 'customer', 'koi', 'uska', 'uske', 'unka',
+  // Filler and "I don't know" words: never a name, never fuzzy-matched to an item
+  // ("pata nahi" once matched "patti", tea leaves).
+  'arre', 'are', 'arey', 'oye', 'yaar', 'bhaiya', 'pata', 'pta', 'malum', 'maloom', 'mahit', 'mahiti', 'hmm', 'umm', 'uh', 'achha', 'accha', 'chalo', 'suno', 'dekho', 'bolo']);
 
 // ---------- lexicon built from the shop's own items and customers ----------
 
@@ -249,7 +259,7 @@ function isVocabulary(token, tag) {
   return Boolean(tag) || FUNCTION.has(k) || NUMBERS.has(k) || MONEY.has(k) || PAID.has(k) || UDHAAR.has(k) || STOCK_IN.has(k)
     || QUESTION.has(k) || BALANCE.has(k) || TODAY.has(k) || SOLD.has(k) || LOW.has(k) || REORDER.has(k) || YES.has(k)
     || NO.has(k) || CORRECTION.has(k) || CASH.has(k) || ALL.has(k) || LATER.has(k) || CONNECT.has(k) || UNITS.has(k) || /\d/.test(k)
-    || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k);
+    || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k) || PEOPLE.has(k) || EVERYONE.has(k) || NAMES.has(k) || WHO.has(k);
 }
 
 const capitalise = (word) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -366,9 +376,11 @@ function readMoney(tokens, tags, consumed) {
 // When it is unclear (a bare name and a number), the app uses the chosen UI language.
 function detectLang(text, keys) {
   if ([...keys].some((k) => MARATHI.has(k))) return { lang: 'mr', sure: true };
-  if (hasDevanagari(text)) return { lang: 'hi', sure: true };
   const english = [...keys].filter((k) => ENGLISH.has(k)).length;
   const hindi = [...keys].filter((k) => HINDI_GLUE.has(k)).length;
+  // Hindi and Marathi share one script: Devanagari without a clear Hindi word
+  // is not proof of Hindi, so the app falls back to the language the user picked.
+  if (hasDevanagari(text)) return { lang: 'hi', sure: hindi > 0 };
   return { lang: english > hindi ? 'en' : 'hi', sure: english + hindi > 0 };
 }
 
@@ -407,7 +419,12 @@ export function parseUtterance(text, state) {
   }
 
   // 2. Questions. Order matters: the more specific question wins.
-  if (has(WHO) && has(TOP) && (has(UDHAAR) || has(BALANCE))) return { ...result, intent: 'ask_top_debtor' };
+  const owes = has(UDHAAR) || has(BALANCE);
+  if ((has(WHO) || has(PEOPLE) || has(QUESTION)) && has(TOP) && owes && !result.customer) return { ...result, intent: 'ask_top_debtor' };
+  // "Kis kis ka udhaar baaki hai", "kiti grahakanche paise baki ahet", "Who owes money?"
+  if (owes && !result.customer && !hasItems && (has(WHO) || has(PEOPLE) || has(EVERYONE) || has(NAMES))) {
+    return { ...result, intent: 'ask_debtors' };
+  }
   if (has(TODAY) && has(SUMMARY) && !result.customer) return { ...result, intent: 'ask_day_summary' };
   if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item' };
   if (has(TODAY) && (has(SOLD) || (has(QUESTION) && !has(BALANCE)))) return { ...result, intent: 'ask_today' };
@@ -555,6 +572,11 @@ export function parseQuantityAnswer(text, item) {
 // Does the text contain a number? A lone "do" does not count ("likh do").
 export function hasNumber(text) {
   return tokenize(text).some((t) => /^\d/.test(t.key) || FRACTIONS.has(t.key) || (NUMBERS.has(t.key) && t.key !== 'do'));
+}
+
+// "sabka", "सगळ्यांचे", "everyone": the answer means all customers, not one name.
+export function meansEveryone(text) {
+  return tokenize(text).some((t) => EVERYONE.has(t.key) || PEOPLE.has(t.key));
 }
 
 // "Imran" or "Imran ke naam" as an answer to "whose name?" -> "Imran".

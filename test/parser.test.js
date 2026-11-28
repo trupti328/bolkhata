@@ -200,6 +200,37 @@ for (const [text, intent] of [
   test(`English and everyday questions: ${text}`, () => assert.equal(parse(text).intent, intent));
 }
 
+// ---- who owes money (found in the second real voice test, Marathi) ----
+
+for (const [text, lang] of [
+  ['किती ग्राहक पैसे द्यायचे बाकी आहेत नाव संगीताचे', 'mr'], // exactly what Chrome heard, mishearing included
+  ['कोणाकोणाचे पैसे बाकी आहेत?', 'mr'],
+  ['Who owes money?', 'en'],
+  ['Which customers owe money?', 'en'],
+  ['kis kis ka udhaar baaki hai', 'hi'],
+  ['udhaar walon ki list batao', 'hi'],
+  ['kitne logon ka paisa baaki hai', 'hi'],
+  ['sabka kitna baaki hai', 'hi'],
+]) {
+  test(`list of who owes: ${text}`, () => {
+    const r = parse(text);
+    assert.equal(r.intent, 'ask_debtors');
+    assert.equal(r.lang, lang);
+  });
+}
+
+test('one customer, or the biggest debtor, is still its own question', () => {
+  assert.equal(parse('Sunita ka kitna baaki hai?').intent, 'ask_balance');
+  assert.equal(parse('Which customer owes the most?').intent, 'ask_top_debtor');
+  assert.equal(parse('kitna baaki hai?').intent, 'ask_balance');
+});
+
+test('Devanagari with no clear Hindi word is not assumed to be Hindi', () => {
+  assert.equal(parse('नावे सांगा').lang, 'mr');
+  assert.equal(parse('चीनी').langSure, false);
+  assert.equal(parse('रमेश ने 200 दिए').lang, 'hi');
+});
+
 test('a stock question does not swallow real sales', () => {
   assert.equal(parse('Ramesh Gupta ne cheeni li').intent, 'sale');
   assert.equal(parse('cheeni do kilo, cash').intent, 'sale');
@@ -242,7 +273,7 @@ test('"likh do" is not the number two', () => {
   assert.equal(r.paidMode, 'all');
 });
 
-for (const text of ['', 'hmm', 'the the uh', 'अरे भाई सुनो']) {
+for (const text of ['', 'hmm', 'the the uh', 'अरे भाई सुनो', 'pata nahi', 'पता नहीं', 'arre yaar']) {
   test(`noise is not understood and saves nothing: "${text}"`, () => assert.equal(parse(text).intent, 'unknown'));
 }
 

@@ -105,6 +105,38 @@ test('stock questions are answered aloud and open the Stock tab', () => {
   }
 });
 
+test('who owes money: the exact Marathi sentence gets a Marathi list, no card', () => {
+  const t = talk(['किती ग्राहक पैसे द्यायचे बाकी आहेत नाव संगीताचे'], fresh(), 'mr');
+  assert.equal(t.said[0], '6 ग्राहकांचे पैसे बाकी आहेत: Suresh Jain 800, Ramesh Yadav 500, Sunita Deshmukh 350, Anil Shinde 301, Ramesh Gupta 120, Meena Joshi 40. एकूण 2,111.');
+  assert.equal(t.pending, null);
+  assert.deepEqual(t.last.show, { view: 'customers' });
+});
+
+test('who owes money in English', () => {
+  const t = talk(['Who owes money?'], fresh(), 'en');
+  assert.match(t.said[0], /^6 customers owe money: Suresh Jain ₹800, Ramesh Yadav ₹500/);
+  assert.match(t.said[0], /Total ₹2,111\.$/);
+});
+
+test('"whose?" answered with "everyone" gives the whole list', () => {
+  const t = talk(['kitna baaki hai?', 'sabka']);
+  assert.equal(t.said[0], 'किसका?');
+  assert.match(t.said[1], /^6 ग्राहकों का उधार बाकी है: Suresh Jain 800/);
+  assert.equal(t.pending, null);
+});
+
+test('a question never ends in a save card, even after two unclear answers', () => {
+  const t = talk(['kitna baaki hai?', 'arre', 'pata nahi'], fresh(), 'hi');
+  assert.equal(t.pending, null);
+  assert.notEqual(t.last.card, true);
+  assert.equal(t.said[2], 'समझ नहीं आया, फिर से बोलिए।');
+});
+
+test('"नावे सांगा" with Marathi chosen gets a Marathi reply', () => {
+  const t = talk(['नावे सांगा'], fresh(), 'mr');
+  assert.equal(t.said[0], 'समजले नाही, पुन्हा सांगा.');
+});
+
 test('"Ramesh ne 200 diye": asks which, then Yadav 500 -> 300', () => {
   const t = talk(['Ramesh ne 200 diye', 'Yadav', 'haan']);
   assert.match(t.said[0], /\?$/);

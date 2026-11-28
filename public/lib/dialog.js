@@ -9,7 +9,7 @@
 // `req` is everything known so far about the entry. Nothing is saved until "haan".
 
 import * as L from './ledger.js';
-import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName } from './parser.js';
+import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone } from './parser.js';
 import { tokenize, phoneticKey } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, UNIT_LABEL } from './format.js';
@@ -81,6 +81,8 @@ function start(state, heard, now, uiLang) {
       const top = L.topItems(state, now)[0];
       return result(state, null, top ? R.topItem(itemName(top.item, lang), money(top.amount)) : R.topItem(null), { show: { view: 'today' } });
     }
+    case 'ask_debtors':
+      return debtorsAnswer(state, lang);
     case 'ask_top_debtor': {
       const top = L.topDebtors(state)[0];
       return result(state, null, top ? R.topDebtor(top.customer.name, money(top.paise)) : R.topDebtor(null), { show: { view: 'customers', customerId: top?.customer.id } });
@@ -94,6 +96,20 @@ function start(state, heard, now, uiLang) {
   }
 }
 
+// "Who owes money?": everyone with udhaar, biggest first. Up to six names are
+// read out; the full list is on the Customers tab.
+const SPOKEN_NAMES = 6;
+function debtorsAnswer(state, lang) {
+  const R = replies(lang);
+  const debtors = L.topDebtors(state);
+  if (!debtors.length) return result(state, null, R.topDebtor(null), { show: { view: 'customers' } });
+  const list = debtors.slice(0, SPOKEN_NAMES)
+    .map((d) => (lang === 'en' ? `${d.customer.name} ₹${money(d.paise)}` : `${d.customer.name} ${money(d.paise)}`))
+    .join(', ');
+  const rest = Math.max(debtors.length - SPOKEN_NAMES, 0);
+  return result(state, null, R.debtors(debtors.length, list, rest, money(L.totalUdhaar(state))), { show: { view: 'customers' } });
+}
+
 function stats(state, now) {
   const s = L.dayStats(state, now);
   return { ...s, sales: money(s.sales), cash: money(s.cash), newUdhaar: money(s.newUdhaar) };
@@ -104,7 +120,7 @@ function stats(state, now) {
 function advance(state, req, questions, now) {
   const R = replies(req.lang);
   const ask = (slot, question, extra = {}) => {
-    if (questions >= MAX_QUESTIONS) return toCard(state, req);
+    if (questions >= MAX_QUESTIONS) return giveUp(state, req);
     return result(state, { kind: 'ask', slot, req, questions: questions + 1, question, ...extra }, question);
   };
 
@@ -204,7 +220,13 @@ function readBack(s, req, draft) {
   return R.stock({ lines: lineText(s, draft.lines, req.lang), cost: draft.cost ? money(draft.cost) : '' });
 }
 
-// Too many questions: stop asking and show the editable card instead.
+// Too many questions. An entry falls back to the editable card; a question has
+// nothing to save, so it just says it did not understand and stops.
+function giveUp(state, req) {
+  if (req.intent.startsWith('ask_')) return result(state, null, replies(req.lang).notUnderstood, { notUnderstood: true });
+  return toCard(state, req);
+}
+
 function toCard(state, req) {
   let draft = null;
   try { draft = buildDraft(state, req).draft; } catch { /* incomplete: the card shows what is missing */ }
@@ -226,6 +248,8 @@ function answer(state, pending, heard, now) {
     const id = pickCustomer(heard, state, pending.candidates);
     if (id) next = { ...req, customer: { status: 'matched', id } };
   } else if (slot === 'customer') {
+    // "Whose balance?" answered with "sabka" / "सगळ्यांचे": give the whole list.
+    if (req.intent === 'ask_balance' && meansEveryone(heard)) return debtorsAnswer(state, req.lang);
     const p = parseUtterance(heard, state);
     if (p.customer?.status === 'matched' || p.customer?.status === 'ambiguous') next = { ...req, customer: p.customer };
     else if (isNewName(heard)) next = { ...req, customer: { status: 'new', name: isNewName(heard) } };
@@ -257,7 +281,7 @@ function answer(state, pending, heard, now) {
   }
 
   if (next) return advance(state, next, pending.questions, now);
-  if (pending.questions >= MAX_QUESTIONS) return toCard(state, req);
+  if (pending.questions >= MAX_QUESTIONS) return giveUp(state, req);
   return result(state, { ...pending, questions: pending.questions + 1 }, `${R.notUnderstood} ${pending.question}`);
 }
 
