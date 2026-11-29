@@ -1,0 +1,102 @@
+// Service worker: keeps a copy of the app on the phone, so BolKhata opens
+// even with no internet. It only stores the app's own files. Shop data is
+// already on the phone (localStorage), and voice still needs internet.
+//
+// It sits between the page and the internet. Every time the page asks for
+// a file, the "fetch" event below decides where the answer comes from.
+
+// Change this name when the list of files changes, so old copies are thrown away.
+const CACHE = 'bolkhata-v1';
+
+// Every file the app needs to start. Paths are relative to this file, so the
+// same list works on localhost and on GitHub Pages (/bolkhata/).
+// test/offline.test.js checks this list against the public folder.
+const FILES = [
+  './',
+  './index.html',
+  './styles.css',
+  './icon.svg',
+  './app.js',
+  './voice.js',
+  './lib/dialog.js',
+  './lib/format.js',
+  './lib/lang.js',
+  './lib/ledger.js',
+  './lib/parser.js',
+  './lib/replies.js',
+  './lib/seed.js',
+  './lib/text.js',
+  './lib/ui-text.js',
+];
+
+// 1. Install: save a copy of every file. If one is missing, nothing is saved.
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  self.skipWaiting(); // start working without waiting for old tabs to close
+});
+
+// 2. Activate: delete copies saved under an older CACHE name.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((names) => Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// 3. Fetch: answer the page's requests for our own files.
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  // Only our own files. WhatsApp links and anything else go straight to the internet.
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(answer(request));
+});
+
+// Helpers for answer().
+
+// The saved copy of a file, or undefined if it was never saved.
+function fromCache(request) {
+  return caches.match(request, { ignoreSearch: true });
+}
+
+// Save a fresh copy for next time. Only good answers (status 200) are kept.
+// The copy is made right away, before the page starts reading the response.
+function saveToCache(request, response) {
+  if (!response.ok) return Promise.resolve();
+  const copy = response.clone();
+  return caches.open(CACHE).then((cache) => cache.put(request, copy));
+}
+
+// How long to wait for the internet before using the saved copy.
+// A shop's 2G connection can hang for a long time without failing.
+const SLOW_MS = 3000;
+
+// Internet first, so every fix reaches the phone straight away.
+// If the internet is gone, or gives no answer within SLOW_MS, use the saved copy.
+async function answer(request) {
+  const fromInternet = fetch(request).then((response) => {
+    saveToCache(request, response);
+    return response;
+  });
+  fromInternet.catch(() => {}); // if we stop waiting for it, its failure is expected
+
+  try {
+    return await withTimeout(fromInternet, SLOW_MS);
+  } catch {
+    const saved = await fromCache(request);
+    if (saved) return saved;
+    // Nothing saved yet (first visit on a slow line): keep waiting for the internet.
+    try {
+      return await fromInternet;
+    } catch {
+      return Response.error();
+    }
+  }
+}
+
+// The same promise, but it fails if it takes longer than `ms`.
+function withTimeout(promise, ms) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('slow')), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}

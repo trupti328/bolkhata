@@ -1,6 +1,6 @@
 // BolKhata in the browser: screens, voice, and the link to the conversation engine.
-// All shop data stays on this device (localStorage). Nothing is sent to a server
-// except the optional LLM fallback, and only when the server has a key.
+// All shop data stays on this device (localStorage) and is never sent to a server.
+// The only thing that leaves the phone is the voice, which Chrome sends to its speech service.
 
 import * as L from './lib/ledger.js';
 import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
@@ -574,3 +574,9 @@ window.addEventListener('offline', renderHeader);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
 render();
+
+// Keep a copy of the app on the phone so it opens without internet (see sw.js).
+// Service workers need https or localhost, so on a Wi-Fi address this is skipped.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Offline copy not set up:', err));
+}
