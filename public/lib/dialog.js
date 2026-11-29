@@ -322,7 +322,7 @@ function confirmTurn(state, pending, heard, now) {
   return result(state, { ...pending, questions: pending.questions + 1 }, R.askYesNo);
 }
 
-// Apply "teen kilo", "cheeni teen kilo thi", "300 diye" to an entry being read back.
+// Apply "teen kilo", "cheeni teen kilo thi", "300 diye", "nahi, Mehta" to an entry being read back.
 export function applyDetails(state, req, text) {
   const p = parseUtterance(text, state);
   const lines = p.intent === 'correct_last' ? p.correction.lines : p.lines;
@@ -331,9 +331,17 @@ export function applyDetails(state, req, text) {
     const a = parseAmountAnswer(text);
     if (typeof a === 'number' && a > 0) amount = a;
   }
-  if (!lines.length && amount == null) return {};
+  // "nahi, Mehta", "Sunita ke naam", "Mehta ne liya": the entry is for someone else.
+  // Chrome can hear one name as another (मेहता as मीना), so the name must be fixable by voice.
+  let customer = null;
+  if (req.intent === 'sale' || req.intent === 'payment') {
+    const fresh = p.customer ? null : isNewName(text);
+    customer = p.customer ?? (fresh ? { status: 'new', ...fresh } : null);
+  }
+  if (!lines.length && amount == null && !customer) return {};
 
   let next = { ...req, lines: (req.lines || []).map((l) => ({ ...l })) };
+  if (customer) next.customer = customer;
   for (const l of lines) {
     if (l.itemId) {
       const index = next.lines.findIndex((x) => x.itemId === l.itemId);

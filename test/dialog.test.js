@@ -169,6 +169,19 @@ test('Hindi replies never depend on item gender: cheeni (f) and tel (m) read the
   assert.match(talk(['Aaj sabse zyada kya bika?']).said[0], /^आज सबसे ज़्यादा बिकने वाला सामान: \S.*, [\d,]+ रुपये का।$/);
 });
 
+test('a misheard name is fixed at the read-back: Meena -> Mehta (new), Sunita, or which Ramesh', () => {
+  const t = talk(['Meena ne do kilo cheeni li, udhaar', 'nahi, Mehta', 'haan']);
+  assert.match(t.said[1], /^Mehta नए ग्राहक हैं/);
+  assert.equal(owes(t.state, 'Mehta'), 90);
+  assert.equal(owes(t.state, 'Meena Joshi'), 40, 'Meena is untouched');
+  assert.match(talk(['Meena ne do kilo cheeni li, udhaar', 'Mehta']).said[1], /^Mehta नए ग्राहक हैं/);
+  assert.match(talk(['Meena ne do kilo cheeni li, udhaar', 'nahi', 'Mehta ne liya']).said[2], /^Mehta नए ग्राहक हैं/);
+  assert.match(talk(['मीना ने दो किलो चीनी ली, उधार', 'नहीं, मेहता']).said[1], /^मेहता नए ग्राहक हैं/);
+  assert.match(talk(['Meena ne do kilo cheeni li, udhaar', 'nahi, Sunita ke naam']).said[1], /^सुनीता देशमुख: चीनी 2 किलो/);
+  assert.equal(talk(['Meena ne do kilo cheeni li, udhaar', 'nahi, Ramesh']).said[1], 'रमेश गुप्ता या रमेश यादव?');
+  assert.match(talk(['Meena ne do kilo cheeni li, udhaar', 'nahi, teen kilo']).said[1], /^मीना जोशी: चीनी 3 किलो/);
+});
+
 test('new customer Imran: offered, created only after haan', () => {
   const t = talk(['Imran ne ek kilo atta liya, udhaar']);
   assert.match(t.said[0], /Imran नए ग्राहक हैं/);
