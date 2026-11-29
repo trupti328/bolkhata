@@ -308,6 +308,21 @@ test('Marathi best seller, stock in and correction with spoken endings', () => {
   assert.equal(parse('मागची नोंद चुकली, तीन किलो होती').intent, 'correct_last');
 });
 
+// ---- new customers, however the name is said ----
+
+for (const text of ['Mehta bhai ne do kilo cheeni li, udhaar', 'Mehta aunty ne do kilo cheeni li udhaar', 'Mehta bought 2 kg sugar on credit',
+  'मेहतांनी दोन किलो साखर घेतली, पैसे नंतर', 'मेहता यांनी दोन किलो साखर घेतली, पैसे नंतर']) {
+  test(`new customer with a title, Marathi respect or an English verb: ${text}`, () => {
+    const c = parse(text).customer;
+    assert.equal(c?.status, 'new');
+    assert.match(c.local || c.name, /^(Mehta|मेहता)$/);
+  });
+}
+
+test('titles, respect words and pronouns are never a new name', () => {
+  for (const t of ['Aunty ne do kilo cheeni li', 'She paid 200', 'यांनी दोन किलो साखर घेतली']) assert.notEqual(parse(t).customer?.status, 'new', t);
+});
+
 // ---- short answers inside a conversation ----
 
 test('yes and no in Hindi, Marathi and English', () => {

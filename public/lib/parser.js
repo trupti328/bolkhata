@@ -107,6 +107,13 @@ const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 
 const NO = keySet(['nahi', 'nahin', 'nai', 'na', 'naa', 'nako', 'galat', 'ruko', 'ruk', 'cancel', 'mat', 'no', 'nope', 'wrong', 'chukicha', 'chuk', 'thamb']);
 const CONNECT = keySet(['ka', 'ki', 'ke', 'chi', 'cha', 'che', 'chya', 'of', 'vala', 'vali', 'vale', 'wala', 'wali', 'wale']);
 const PARTICLES = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'kade', 'ji', 'jine', 'chya']);
+// "Mehta bhai ne", "Mehta aunty ne": a title between a name and ne/ko is skipped.
+const TITLES = keySet(['ji', 'bhai', 'bhaiya', 'didi', 'tai', 'akka', 'kaka', 'kaki', 'kaku', 'mausi', 'mavshi', 'mama', 'mami', 'saab', 'sahab',
+  'saheb', 'seth', 'sheth', 'aunty', 'auntie', 'uncle', 'bhabhi', 'behen', 'bahen', 'madam', 'sir', 'bhau', 'dada', 'anna']);
+// Marathi respect, written as its own word: "मेहता यांनी", "यांना", "यांचे".
+const RESPECT = keySet(['yaannee', 'yaannaa', 'yaanche', 'yaanchi', 'yaancha', 'yaanchya']);
+// English: "Mehta bought ...", "Mehta paid 200".
+const EN_MARKERS = keySet(['bought', 'took', 'paid', 'gave', 'owes', 'purchased', 'got', 'has']);
 const NAME_SUFFIXES = ['ne', 'la', 'na', 'ni', 'chi', 'cha', 'che', 'chya', 'ka', 'ki', 'ke', 'ko', 'kade', 'ji'].map(phoneticKey);
 const ORDINALS = keyMap([[0, ['pehla', 'pehle', 'pahila', 'pahile', 'first']], [1, ['dusra', 'doosra', 'dusre', 'dusara', 'second']]]);
 const PAST = keySet(['tha', 'thi', 'the', 'hota', 'hoti', 'hote']);
@@ -127,7 +134,12 @@ const FUNCTION = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'aur', 'and',
   'saman', 'samaan', 'cheez', 'mal', 'total', 'bill', 'aaj', 'kitna', 'baki', 'kuch', 'nahi', 'haan', 'customer', 'koi', 'uska', 'uske', 'unka',
   // Filler and "I don't know" words: never a name, never fuzzy-matched to an item
   // ("pata nahi" once matched "patti", tea leaves).
-  'arre', 'are', 'arey', 'oye', 'yaar', 'bhaiya', 'pata', 'pta', 'malum', 'maloom', 'mahit', 'mahiti', 'hmm', 'umm', 'uh', 'achha', 'accha', 'chalo', 'suno', 'dekho', 'bolo']);
+  'arre', 'are', 'arey', 'oye', 'yaar', 'bhaiya', 'pata', 'pta', 'malum', 'maloom', 'mahit', 'mahiti', 'hmm', 'umm', 'uh', 'achha', 'accha', 'chalo', 'suno', 'dekho', 'bolo',
+  // Titles and respect words go with a name but are never the name ("Mehta aunty ne" once made a customer called Aunty).
+  'aunty', 'auntie', 'uncle', 'seth', 'sheth', 'saheb', 'bhabhi', 'behen', 'bahen', 'madam', 'sir', 'bhau', 'dada', 'anna', 'mama', 'mami',
+  'mavshi', 'kaku', 'akka', 'yaannee', 'yaannaa', 'yaanche', 'yaanchi', 'yaancha', 'yaanchya',
+  // Pronouns and "wait" words, so a pause at the read-back never becomes a new customer.
+  'she', 'they', 'someone', 'somebody', 'wait', 'bas', 'chhodo', 'chodo', 'rehne', 'rahne', 'sorry', 'minute']);
 
 // ---------- lexicon built from the shop's own items and customers ----------
 
@@ -293,6 +305,7 @@ function localFormOf(text, latin) {
   for (const w of words) {
     if (phoneticKey(transliterateWord(w)) === want) return w;
     if (w.endsWith('ने') && phoneticKey(transliterateWord(w.slice(0, -2))) === want) return w.slice(0, -2);
+    if (w.endsWith('ांनी') && phoneticKey(transliterateWord(`${w.slice(0, -4)}ा`)) === want) return `${w.slice(0, -4)}ा`;
   }
   return '';
 }
@@ -301,15 +314,18 @@ const newName = (text, latin) => ({ name: capitalise(latin), local: localFormOf(
 // A name the shop does not know yet: the word before ne / ko / ka ("Imran ne ..."),
 // or a first word with the Marathi "-ne" stuck on ("Imranne ...").
 function findNewName(text, tokens, tags) {
+  const marks = (t) => Boolean(t) && (PARTICLES.has(t.key) || RESPECT.has(t.key) || EN_MARKERS.has(t.key));
   for (let i = 0; i < tokens.length - 1; i += 1) {
-    if (PARTICLES.has(tokens[i + 1].key) && !isVocabulary(tokens[i], tags[i]) && tokens[i].key.length >= 3) {
-      return newName(text, tokens[i].raw);
-    }
+    if (isVocabulary(tokens[i], tags[i]) || tokens[i].key.length < 3) continue;
+    // "Mehta ne", "Mehta yanni", "Mehta bought", or with a title between: "Mehta bhai ne".
+    if (marks(tokens[i + 1]) || (TITLES.has(tokens[i + 1].key) && marks(tokens[i + 2]))) return newName(text, tokens[i].raw);
   }
+  // The ending joined to the name: "Mehtane" (Marathi ne), "मेहतांनी" (respectful, mehtaannee).
   const first = tokens[0];
-  if (first && !tags[0] && first.raw.length > 5 && /ne$/.test(first.raw)) {
-    const stem = first.raw.slice(0, -2);
-    if (!isVocabulary({ key: phoneticKey(stem) }, null)) return newName(text, stem);
+  if (first && !tags[0]) {
+    const raw = first.raw;
+    const stem = /.{3}aannee$/.test(raw) ? raw.slice(0, -4) : raw.length > 5 && /ne$/.test(raw) ? raw.slice(0, -2) : null;
+    if (stem && !isVocabulary({ key: phoneticKey(stem) }, null)) return newName(text, stem);
   }
   return null;
 }
@@ -616,7 +632,7 @@ export function meansEveryone(text) {
 // "Imran" or "इमरान के नाम" as an answer to "whose name?" -> { name: "Imran", local: "इमरान" }.
 export function isNewName(text) {
   const skip = keySet(['ke', 'ka', 'ki', 'naam', 'nam', 'par', 'pe', 'ji', 'likho', 'likh', 'do', 'nave', 'navavar', 'naye', 'grahak']);
-  const words = tokenize(text).filter((t) => !skip.has(t.key));
+  const words = tokenize(text).filter((t) => !skip.has(t.key) && !NO.has(t.key) && !YES.has(t.key) && !CORRECTION.has(t.key));
   if (!words.length || words.length > 2 || words.some((t) => isVocabulary(t, null) || t.key.length < 3)) return null;
   const name = words.map((t) => capitalise(t.raw)).join(' ');
   const local = words.map((t) => localFormOf(text, t.raw)).filter(Boolean).join(' ');
