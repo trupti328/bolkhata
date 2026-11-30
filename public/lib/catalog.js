@@ -7,6 +7,7 @@
 // Marathi "आले" (ginger), which is also "arrived".
 
 import { tokenize } from './text.js';
+import { SAMPLE_ITEMS } from './seed.js';
 
 const item = (key, hi, mr, en, unit, aliases = []) => ({ key, names: { hi, mr, en, roman: key.replace(/_/g, ' ') }, unit, aliases });
 
@@ -45,11 +46,18 @@ export const COMMON_ITEMS = [
   item('mombatti', 'मोमबत्ती', 'मेणबत्ती', 'Candle', 'piece', ['mombatti', 'menbatti', 'candle', 'candles']),
 ];
 
+// Everything BolKhata knows by name: the common items above and the sample shop's items.
+// A khata started empty still gets every name of "चीनी" (साखर, sugar, cheeni) when it is added.
+export const KNOWN_ITEMS = [
+  ...COMMON_ITEMS,
+  ...SAMPLE_ITEMS.map((it) => ({ key: it.key, names: it.names, unit: it.unit, aliases: it.aliases || [] })),
+];
+
 const keyOf = (text) => tokenize(text).map((t) => t.key).join(' ');
 
 // The common item a typed or spoken name refers to, by any of its names, or null.
 export function findCommonItem(name) {
   const want = keyOf(name);
   if (!want) return null;
-  return COMMON_ITEMS.find((it) => [it.names.hi, it.names.mr, it.names.en, it.names.roman, ...it.aliases].some((w) => keyOf(w) === want)) || null;
+  return KNOWN_ITEMS.find((it) => [it.names.hi, it.names.mr, it.names.en, it.names.roman, ...it.aliases].some((w) => keyOf(w) === want)) || null;
 }

@@ -238,5 +238,9 @@ body.card-open .bubble.heard { display: none; }
 .tabs button .ico { font-size: 20px; line-height: 1; }
 .tabs button[aria-current="page"] { color: var(--green); font-weight: 700; box-shadow: inset 0 3px 0 var(--green-2); }
 
+.reset-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px 0 4px; }
+.reset-row .reset { margin: 0; }
+.examples.start ol { margin: 0; padding-left: 22px; font-size: 15px; }
+.examples.start li { margin-bottom: 6px; }
 .reset { margin: 22px auto 4px; display: block; border: 1px solid var(--line); background: #fff; color: var(--muted); padding: 7px 14px; border-radius: 999px; font-size: 14px; }
 .foot { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; }

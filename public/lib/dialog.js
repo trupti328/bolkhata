@@ -13,9 +13,9 @@ import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuant
 import { tokenize, phoneticKey, tidyName } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL, dateOf, daysUntil } from './format.js';
-import { findCommonItem, COMMON_ITEMS } from './catalog.js';
+import { findCommonItem, KNOWN_ITEMS } from './catalog.js';
 
-const COMMON_BY_KEY = new Map(COMMON_ITEMS.map((c) => [c.key, c]));
+const COMMON_BY_KEY = new Map(KNOWN_ITEMS.map((c) => [c.key, c]));
 
 // "चीनी कितने किलो?": the unit carries the grammar, so no item needs a gender.
 const askQuantity = (R, item, lang) => R.askQuantity(itemName(item, lang), UNIT_LABEL[item?.unit]?.[lang]);

@@ -36,7 +36,7 @@ Open **http://localhost:3000 in Chrome** (or Edge) and allow the microphone.
 
 - The mic only works on `localhost` or `https`. If you open the app from another device by IP address, use the typed box instead.
 - Speech recognition uses the browser's built-in service, so it needs internet. Everything else works offline: after the first visit the app keeps a copy of itself on the phone (`public/sw.js`) and opens with no internet.
-- The app starts with a sample shop (15 items, 8 customers, some earlier entries). "नमूना दुकान फिर से" on the home screen resets it.
+- The app starts with a sample shop (15 items, 8 customers, some earlier entries). "नमूना दुकान फिर से" on the home screen resets it, and "खाली खाता शुरू करें" starts an empty khata for a real shop (common items such as चीनी / साखर / sugar are still recognised by all their names when added).
 
 The live link above is the same app, published by GitHub Actions after all tests pass. The microphone needs `https` or `localhost`, which is why the live link works on a phone and a laptop's Wi-Fi address does not.
 
@@ -121,7 +121,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-171 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
+172 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 

@@ -208,7 +208,11 @@ function homeView() {
   const day = L.dayStats(s, new Date());
   const low = L.lowStock(s);
   // Examples show on first open, and again whenever a sentence was not understood.
-  const examples = app.reply && !app.showExamples ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
+  // An empty khata: the examples name the sample shop's people and items, so show how to start instead.
+  const empty = !s.items.length && !s.customers.length;
+  const examples = empty
+    ? `<div class="examples start"><p><b>${u.startTitle}</b></p><ol>${[u.startStock, u.startCustomer, u.startSale].map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`
+    : app.reply && !app.showExamples ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
   const recent = L.visibleEntries(s, { limit: 5 });
   return `<div class="stats">
       <button type="button" class="stat" data-go="today"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></button>
@@ -218,7 +222,10 @@ function homeView() {
     ${examples}
     <h2>${u.recent}</h2>
     <div class="list">${recent.map(entryHtml).join('') || emptyHtml()}</div>
-    <button type="button" class="reset" data-action="reset">${u.reset}</button>
+    <div class="reset-row">
+      <button type="button" class="reset" data-action="reset">${u.reset}</button>
+      <button type="button" class="reset" data-action="empty">${u.empty}</button>
+    </div>
     <p class="foot">${u.title} · India Runs on Voice 2026</p>`;
 }
 
@@ -814,6 +821,14 @@ document.addEventListener('click', (event) => {
   else if (action === 'reload') location.reload();
   else if (action === 'paid-all') editCard((req) => { req.paidMode = 'all'; });
   else if (action === 'paid-none') editCard((req) => { Object.assign(req, { paidMode: 'none', paid: 0 }); });
+  else if (action === 'empty') {
+    if (window.confirm(t().emptyConfirm)) {
+      app.state = L.emptyState();
+      persist();
+      Object.assign(app, { pending: null, reply: '', heard: '', notice: '', view: 'home' });
+      render();
+    }
+  }
   else if (action === 'reset') {
     if (window.confirm(t().resetConfirm)) {
       app.state = buildSampleState(new Date());

@@ -14,11 +14,11 @@
 
 import { tokenize, phoneticKey, levenshtein, hasDevanagari, transliterateWord, tidyName } from './text.js';
 import { Q } from './ledger.js';
-import { COMMON_ITEMS, findCommonItem } from './catalog.js';
+import { KNOWN_ITEMS, findCommonItem } from './catalog.js';
 
 // A shop item that came from the catalog also understands any names added to the catalog
 // later (for shops saved before), like Marathi "गव्हाचा" for wheat.
-const CATALOG_BY_KEY = new Map(COMMON_ITEMS.map((c) => [c.key, c]));
+const CATALOG_BY_KEY = new Map(KNOWN_ITEMS.map((c) => [c.key, c]));
 
 const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(phoneticKey));
 const keyMap = (groups) => {

@@ -366,3 +366,15 @@ test('supplier and expiry on a delivery (shopkeepers asked for both)', () => {
   assert.match(talk(['tel ki expiry kab hai?']).said[0], /^तेल: एक्सपायरी .* \(20 दिन बाकी\)।$/);
   assert.equal(talk(['atta ki expiry kab hai']).said[0], 'आटा: एक्सपायरी लिखी नहीं है।');
 });
+
+test('an empty khata: the first stock asks the price, and the item gets all its names', async () => {
+  const { emptyState } = await import('../public/lib/ledger.js');
+  const t = talk(['50 kilo cheeni, maal aaya', '45', 'haan'], emptyState());
+  assert.equal(t.said[0], '"चीनी" नया सामान है। एक किलो का दाम कितना रखें?');
+  const sugar = t.state.items.find((i) => i.key === 'cheeni');
+  assert.deepEqual([sugar.names.mr, sugar.names.en, sugar.price], ['साखर', 'Sugar', 4500]);
+  assert.equal(stock(t.state, 'cheeni'), 50);
+  // Its other names now work in the same empty-started khata.
+  assert.equal(talk(['साखरेचा भाव काय?'], t.state, 'mr').said[0], 'साखर 45 रुपये किलो आहे.');
+  assert.match(talk(['cheeni ka daam kya hai'], emptyState()).said[0], /^चीनी अभी आपकी सामान सूची में नहीं है/);
+});
