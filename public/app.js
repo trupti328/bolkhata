@@ -13,6 +13,7 @@ import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
 import { MODES, LANGS, startLang, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
+import { VERSION } from './version.js';
 
 const STORE = 'bolkhata.v1';
 const $ = (id) => document.getElementById(id);
@@ -272,7 +273,14 @@ function todayView() {
       <div class="stat red"><span class="label">${u.newUdhaar}</span><span class="value">${rupee(day.newUdhaar)}</span></div>
     </div>
     <h2>${u.entriesToday} · ${day.saleCount} ${u.saleCount}, ${day.paymentCount} ${u.paymentCount}</h2>
-    <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>`;
+    <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>
+    <p class="version">${versionText(u)}</p>`;
+}
+
+// "Version: 30 Nov, सुबह 8:12 · 5cbbe99" on the live link; "local copy" when run on a laptop.
+function versionText(u) {
+  if (!VERSION.commit) return `${u.version}: ${u.localCopy}`;
+  return `${u.version}: ${dayOf(VERSION.built, app.lang)}, ${timeOf(VERSION.built, app.lang)} · ${VERSION.commit}`;
 }
 
 function renderView() {

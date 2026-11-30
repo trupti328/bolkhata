@@ -37,6 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v6
+      # The version label in the app (Today tab): this commit and the time it was published.
+      - name: Stamp the version
+        run: |
+          echo "export const VERSION = { commit: '${GITHUB_SHA::7}', built: '$(date -u +%Y-%m-%dT%H:%M:%SZ)' };" > public/version.js
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public
