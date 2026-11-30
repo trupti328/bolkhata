@@ -78,6 +78,12 @@ const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'p
 const PAISE = keySet(['paise', 'paisa', 'money', 'paisa']);
 const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'stocks', 'mangaya', 'mangwaya', 'mangvaya', 'arrived',
   'supplier', 'received', 'came', 'added']);
+// What an item cost to buy, and the margin: "cheeni kitne mein kharidi thi?", "खरेदी किंमत",
+// "cheeni pe kitna munafa hai?", "purchase price of sugar".
+const PURCHASE = keySet(['kharid', 'kharida', 'kharidi', 'kharide', 'kharidna', 'kharidne', 'kharedi', 'lagat', 'laagat',
+  'purchase', 'purchased', 'cost', 'munafa', 'munafaa', 'nafa', 'nafaa', 'fayda', 'faayda', 'profit', 'margin', 'ghata', 'tota', 'loss']);
+// Case endings an item can carry (as spelling keys), longest first: साखरेची -> sakhrechi.
+const ITEM_ENDINGS = ['echi', 'echa', 'eche', 'ichi', 'icha', 'iche', 'achi', 'acha', 'ache', 'ela', 'ila', 'ala', 'chi', 'cha', 'che'];
 // "Add new stock", "naya maal aaya", "stock jodna hai": stock is coming in, but no item named yet.
 const ADD_STOCK = keySet(['add', 'added', 'adding', 'jodo', 'jod', 'joda', 'jodna', 'jodiye', 'jodun', 'daalo', 'dalo', 'bharo', 'enter',
   'new', 'naya', 'naye', 'nayi', 'navin', 'nava', 'navi', 'aaya', 'aayi', 'aaye', 'aala', 'aali', 'aale', 'arrived', 'received', 'came']);
@@ -261,6 +267,16 @@ function tag(tokens, lex) {
         break;
       }
     }
+  }
+  // An item with a Marathi or Hindi case ending: साखरेची, तेलाचा, डाळीची, दुधाचा ("sugar's").
+  // The ending is cut off and the rest matched (one wrong letter allowed, as above, since
+  // साखरेची also drops a vowel: sakhr). Everyday words and short leftovers are skipped.
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tags[i] || FUNCTION.has(tokens[i].key)) continue;
+    const key = tokens[i].key;
+    const base = ITEM_ENDINGS.filter((e) => key.endsWith(e)).map((e) => key.slice(0, -e.length)).find((b) => b.length >= 3);
+    const p = base && lex.phrases.find((ph) => ph.keys.length === 1 && close(base, ph.keys[0]));
+    if (p) tags[i] = { type: 'item', itemId: p.itemId, start: i, end: i + 1 };
   }
 
   // A lone number word like "do" is only a number next to a unit, item or money:
@@ -491,6 +507,11 @@ export function parseUtterance(text, state) {
   if (has(TODAY) && has(SUMMARY) && !result.customer) return { ...result, intent: 'ask_day_summary' };
   if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item' };
   if (has(TODAY) && (has(SOLD) || (has(QUESTION) && !has(BALANCE)))) return { ...result, intent: 'ask_today' };
+  // A question about what an item cost to buy (no quantity, no customer): never a sale.
+  if (has(PURCHASE) && hasItems && !result.customer && !tags.some((t) => t?.type === 'num')) {
+    const ids = [...new Set(tags.filter((t) => t?.type === 'item').map((t) => t.itemId))];
+    return { ...result, intent: 'ask_cost', lines: ids.map((itemId) => ({ itemId, spoken: '', q: null, amount: null })) };
+  }
   if (has(PRICE) && hasItems) {
     const item = tags.find((t) => t?.type === 'item');
     return { ...result, intent: 'ask_price', lines: [{ itemId: item.itemId, spoken: '', q: null, amount: null }] };

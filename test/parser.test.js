@@ -376,3 +376,11 @@ test('quantity and item answers', () => {
   assert.equal(parseItemAnswer('chai patti', state), iid('chai'));
   assert.equal(parseItemAnswer('kaju', state), null);
 });
+
+test('Marathi and Hindi case endings on items: साखरेचा, तेलाचे, डाळीची, दुधाचा', () => {
+  assert.equal(parse('साखरेचा भाव काय?').intent, 'ask_price');
+  assert.deepEqual(parse('साखरेचा भाव काय?').lines.map((l) => l.itemId), [iid('cheeni')]);
+  assert.deepEqual(parse('तेलाचे किती शिल्लक आहे?').lines.map((l) => l.itemId), [iid('tel')]);
+  assert.equal(parse('डाळीची खरेदी किंमत').intent, 'ask_cost');
+  assert.equal(parse('कुणाचे किती बाकी आहेत?').intent, 'ask_debtors', 'kunache (whose) is never an item');
+});

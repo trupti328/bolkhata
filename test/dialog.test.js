@@ -319,3 +319,13 @@ test('a new item is added by voice: its price is asked, and it is saved with the
   assert.equal(marathi.said[0], '"गहू" नवीन माल आहे. एका किलोची किंमत किती ठेवायची?');
   assert.equal(stock(marathi.state, 'gehu'), 50);
 });
+
+test('purchase price and margin, by voice, in three languages', () => {
+  assert.equal(talk(['cheeni kitne mein kharidi thi']).said[0], 'पिछली खरीद: चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।');
+  assert.equal(talk(['चीनी पर कितना मुनाफ़ा है?']).said[0], 'पिछली खरीद: चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।');
+  assert.equal(talk(['साखरेची खरेदी किंमत किती?'], fresh(), 'mr').said[0], 'मागील खरेदी: साखर ₹39 प्रति किलो. विक्री किंमत ₹45, म्हणजे ₹6 प्रति किलो नफा.');
+  assert.equal(talk(['What is the purchase price of oil?'], fresh(), 'en').said[0], 'Last bought: Oil (1 L) at ₹225 per packet. Selling price ₹250, so ₹25 per packet profit.');
+  assert.match(talk(['atta kitne mein kharida tha']).said[0], /^आटा: खरीद का दाम अभी लिखा नहीं है। बिक्री का दाम ₹45 किलो।/);
+  const t = talk(['cheeni kitne mein kharidi thi']);
+  assert.equal(t.state.entries.length, fresh().entries.length, 'a question saves nothing');
+});

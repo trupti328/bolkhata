@@ -62,6 +62,18 @@ function start(state, heard, now, lang, p) {
       return advance(state, base, 0, now);
     case 'correct_last':
       return startCorrection(state, base, now);
+    case 'ask_cost': {
+      // Purchase price, selling price and margin, per unit, for each item asked about.
+      const said = p.lines.map((l) => {
+        const item = itemOf(state, l.itemId);
+        const unit = UNIT_LABEL[item.unit][lang];
+        const last = L.lastPurchase(state, item.id);
+        if (!last) return R.noCost(itemName(item, lang), money(item.price), unit);
+        const margin = item.price - last.perUnit;
+        return R.cost(itemName(item, lang), money(last.perUnit), money(item.price), unit, money(Math.abs(margin)), margin >= 0);
+      });
+      return result(state, null, said.join(' '), { show: { view: 'stock' } });
+    }
     case 'ask_today':
       return result(state, null, R.today(stats(state, now)), { show: { view: 'today' } });
     case 'ask_day_summary':

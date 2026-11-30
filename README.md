@@ -63,6 +63,7 @@ Prefer tapping? The Customers tab has **＋ New customer** (add a phone number a
 | Sunita ka kitna baaki hai? | "सुनीता देशमुख का 350 रुपये बाकी है।" Nothing saved |
 | Aaj kitna becha? / Aaj ka hisaab batao | Today's sales, cash and new udhaar |
 | Cheeni kitni bachi hai? / How much sugar is left? | "स्टॉक में चीनी 40 किलो है।" and opens the Stock tab |
+| Cheeni kitne mein kharidi thi? / साखरेची खरेदी किंमत? | "पिछली खरीद: चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।" The Stock tab shows bought-at and margin for every item |
 | Kaunsa maal khatam hone wala hai? / Kya mangwana hai? | Low stock and what to order |
 | Kis kis ka udhaar baaki hai? / Who owes money? | All 6 customers who owe, biggest first, total 2,111 |
 | Kiska sabse zyada udhaar baaki hai? | Suresh Jain, 800 |
@@ -116,7 +117,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-164 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
+167 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 

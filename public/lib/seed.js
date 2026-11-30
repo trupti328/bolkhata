@@ -6,7 +6,7 @@
 // Sample customers have no phone numbers on purpose: a demo click on
 // "WhatsApp reminder" must never message a real person.
 
-import { emptyState, addItem, addCustomer, record, quoteSale, quotePayment, lineAmount, Q } from './ledger.js';
+import { emptyState, addItem, addCustomer, record, quoteSale, quotePayment, quoteStockIn, lineAmount, Q } from './ledger.js';
 
 const paise = (rupees) => Math.round(rupees * 100);
 
@@ -59,6 +59,11 @@ export const SAMPLE_CUSTOMERS = [
 // midnight and the moment the shop is first opened, so it is never in the future.
 // paid: rupees, or 'all' for a fully paid sale.
 const HISTORY = [
+  // Deliveries with their cost (rupees), so purchase price and margin show from the start.
+  { day: -9, type: 'stock_in', lines: [['cheeni', 30]], cost: 1170, heard: 'tees kilo cheeni aayi, 1170 rupaye ki' },
+  { day: -9, type: 'stock_in', lines: [['tel', 10]], cost: 2250, heard: 'das packet tel aaya, 2250 rupaye ka' },
+  { day: -9, type: 'stock_in', lines: [['dal', 10]], cost: 1250, heard: 'das kilo dal aayi, 1250 rupaye ki' },
+  { day: -9, type: 'stock_in', lines: [['chawal', 25]], cost: 1250, heard: 'pachchis kilo chawal aaya, 1250 rupaye ka' },
   { day: -9, customer: 'suresh_jain', lines: [['chawal', 10], ['tel', 2]], paid: 300,
     heard: 'Suresh ne das kilo chawal aur do tel liye, teen sau diye, baaki udhaar' },
   { day: -8, customer: 'meena_joshi', lines: [['besan', 1], ['sabun', 1]], paid: 50,
@@ -111,9 +116,12 @@ export function buildSampleState(now = new Date()) {
     customerIds[c.key] = res.id;
   }
 
-  // Opening stock = target stock + everything the sample history sells.
+  // Opening stock = target stock + everything the sample history sells - everything it buys.
   const sold = {};
-  for (const h of HISTORY) for (const [key, qty] of h.lines || []) sold[key] = (sold[key] || 0) + qty;
+  for (const h of HISTORY) {
+    const sign = h.type === 'stock_in' ? -1 : 1;
+    for (const [key, qty] of h.lines || []) sold[key] = (sold[key] || 0) + sign * qty;
+  }
   const opening = startOfDay(now);
   opening.setDate(opening.getDate() - 10);
   opening.setHours(9, 0, 0, 0);
@@ -128,6 +136,8 @@ export function buildSampleState(now = new Date()) {
     let draft;
     if (h.type === 'payment') {
       draft = quotePayment(state, { customerId, amount: paise(h.amount) });
+    } else if (h.type === 'stock_in') {
+      draft = quoteStockIn(state, { lines: h.lines.map(([key, qty]) => ({ itemId: itemIds[key], q: Math.round(qty * Q) })), cost: paise(h.cost) });
     } else {
       const lines = h.lines.map(([key, qty]) => ({ itemId: itemIds[key], q: Math.round(qty * Q) }));
       const total = lines.reduce((sum, l) => sum + lineAmount(l.q, state.items.find((i) => i.id === l.itemId).price), 0);

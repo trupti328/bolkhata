@@ -170,6 +170,21 @@ export function stockLevels(state) {
   return map;
 }
 
+// The last price paid per unit of an item, from the newest stock entry that brought only
+// this item and said what it cost ("tees kilo cheeni aayi, 1170 rupaye ki" -> 3900 paise a kg).
+// A delivery of several items with one total cannot be split fairly, so it is skipped
+// rather than guessed. Like balances, it is worked out from entries, never stored.
+export function lastPurchase(state, itemId) {
+  const active = activeEntries(state);
+  for (let i = active.length - 1; i >= 0; i -= 1) {
+    const e = active[i];
+    if (e.type !== 'stock_in' || !(e.cost > 0) || e.lines.length !== 1) continue;
+    const [line] = e.lines;
+    if (line.itemId === itemId && line.q > 0) return { perUnit: Math.round((e.cost * Q) / line.q), at: e.at, entryId: e.id };
+  }
+  return null;
+}
+
 // Items at or below their reorder level, the emptiest first.
 export function lowStock(state) {
   const levels = stockLevels(state);

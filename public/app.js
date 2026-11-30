@@ -252,9 +252,13 @@ function stockView() {
   const rows = items.map((it) => {
     const q = levels.get(it.id);
     const low = q <= it.reorderAt * L.Q;
+    const unit = UNIT_LABEL[it.unit][app.lang];
+    const last = L.lastPurchase(s, it.id);
+    const margin = last ? it.price - last.perUnit : 0;
+    const bought = last ? `<div class="sub">${u.buy} ${rupee(last.perUnit)}/${unit} · ${margin >= 0 ? u.margin : u.loss} ${rupee(Math.abs(margin))}</div>` : '';
     return `<div class="stock-item${low ? ' low' : ''}">
       <div><div class="name">${esc(itemName(it, app.lang))}</div>
-      <div class="sub">${u.price} ${rupee(it.price)}/${UNIT_LABEL[it.unit][app.lang]}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div></div>
+      <div class="sub">${u.price} ${rupee(it.price)}/${unit}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div>${bought}</div>
       <div class="left">${qty(q, it.unit, app.lang)}</div>
     </div>`;
   }).join('');

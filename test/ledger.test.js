@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   Q, quoteSale, quotePayment, quoteStockIn, record, correct, reverse,
   balanceOf, stockLevels, lowStock, dayStats, totalUdhaar, topDebtors,
-  visibleEntries, lastCorrectable, isReversed, LedgerError,
+  visibleEntries, lastCorrectable, isReversed, lastPurchase, LedgerError,
 } from '../public/lib/ledger.js';
 import { buildSampleState } from '../public/lib/seed.js';
 
@@ -144,4 +144,18 @@ test('total udhaar counts only money owed to the shop', () => {
   const s = shop();
   // 120 + 500 + 350 + 800 + Anil (214 + 87) + Meena (90 - 50) = 2111
   assert.equal(rupees(totalUdhaar(s)), 2111);
+});
+
+test('purchase price per unit comes from the last single-item delivery that had a cost', () => {
+  const s0 = buildSampleState(new Date(2026, 10, 30, 12, 0, 0));
+  const id = (key) => s0.items.find((i) => i.key === key).id;
+  assert.equal(lastPurchase(s0, id('cheeni')).perUnit, 3900, 'sample: 30 kg for 1170 = 39 a kg');
+  assert.equal(lastPurchase(s0, id('atta')), null, 'no delivery with a cost yet');
+  // A newer delivery of two items with one total cannot be split, so the old price stays.
+  let s = record(s0, quoteStockIn(s0, { lines: [{ itemId: id('cheeni'), q: 10 * Q }, { itemId: id('dal'), q: 5 * Q }], cost: 100000 })).state;
+  assert.equal(lastPurchase(s, id('cheeni')).perUnit, 3900);
+  // A newer single delivery replaces it; reversing that delivery brings the old price back.
+  const res = record(s, quoteStockIn(s, { lines: [{ itemId: id('cheeni'), q: 20 * Q }], cost: 84000 }));
+  assert.equal(lastPurchase(res.state, id('cheeni')).perUnit, 4200);
+  assert.equal(lastPurchase(reverse(res.state, res.entry.id).state, id('cheeni')).perUnit, 3900);
 });
