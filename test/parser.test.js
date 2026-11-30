@@ -333,7 +333,9 @@ test('English said while the phone listens in Hindi: "Karina bought 5 L of oil"'
 test('new names are tidied for English screens', () => {
   assert.equal(tidyName('kareenaa'), 'Kareena');
   assert.equal(tidyName('  ramesh   gupta '), 'Ramesh Gupta');
-  assert.equal(tidyName('aarti'), 'Aarti', 'only a final aa is shortened');
+  assert.equal(tidyName('aarti'), 'Aarti', 'a long aa at the start is kept');
+  assert.equal(tidyName('raajesh'), 'Rajesh');
+  assert.equal(tidyName(transliterate('गांधी चौक')), 'Gandhi Chauk');
 });
 
 test('titles, respect words and pronouns are never a new name', () => {

@@ -130,10 +130,12 @@ export function levenshtein(a, b) {
   return prev[b.length];
 }
 
-// A person's name in Latin letters for English screens: each word capitalised, and the
-// final "aa" that Devanagari spelling leaves (करीना -> kareenaa) shortened: Kareena.
+// A name in Latin letters for English screens, made from Devanagari spelling: each word
+// capitalised; a long "aa" after the first letter shortened (राजेश -> raajesh -> Rajesh,
+// करीना -> kareenaa -> Kareena) but kept at the start (Aarti); a final "ee" written "i"
+// (गांधी -> gaandhee -> Gandhi).
 export const tidyName = (latin) => String(latin || '').trim().split(/\s+/).filter(Boolean)
-  .map((w) => w.replace(/aa$/i, 'a'))
+  .map((w) => w.replace(/(?<=.)aa/gi, 'a').replace(/ee$/i, 'i'))
   .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
   .join(' ');
 

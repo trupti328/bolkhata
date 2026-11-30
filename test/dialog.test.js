@@ -197,7 +197,7 @@ test('a new customer said in Devanagari keeps the Devanagari name', () => {
   assert.equal(t.said[1], 'लिख दिया। इमरान का 45 रुपये बाकी है।');
   const imran = t.state.customers.find((c) => c.nameLocal === 'इमरान');
   assert.ok(imran, 'saved with its Devanagari name');
-  assert.equal(imran.name, 'Imraan', 'and a Latin name for matching and English');
+  assert.equal(imran.name, 'Imran', 'and a Latin name for matching and English');
 });
 
 test('Marathi and English replies use names in their own script', () => {
@@ -290,4 +290,14 @@ test('noise saves nothing', () => {
 test('English UI: a bare name and number replies in English', () => {
   const t = talk(['Suresh 500 paid'], fresh(), 'en');
   assert.match(t.said[0], /Suresh Jain paid ₹500/);
+});
+
+test('"Add new stock" with no item asks which item and how much, then reads it back', () => {
+  const t = talk(['Add new stocks', '20 kg sugar, 800 rupees', 'yes'], fresh(), 'en');
+  assert.equal(t.said[0], 'Which item, and how much came? For example: "20 kg sugar"');
+  assert.equal(t.said[1], 'Sugar 20 kg arrived, for ₹800. Correct?');
+  assert.equal(stock(t.state, 'cheeni'), 60, 'sugar 40 -> 60');
+  assert.match(talk(['naya maal aaya']).said[0], /^कौन सा माल कितना आया\?/);
+  assert.match(talk(['नवीन माल आला'], fresh(), 'mr').said[0], /^कोणता माल किती आला\?/);
+  assert.match(talk(['kya maal aaya?']).said[0], /^15 तरह का सामान है/, 'a question about stock is still answered');
 });
