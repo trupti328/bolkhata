@@ -14,6 +14,8 @@ A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in
 
 To keep it on the phone like an app: on Android, tap **📲** in the header (or Chrome menu → *Install app*); on iPhone, open it in Safari and tap Share → *Add to Home Screen*. It then opens full screen with its own icon, and works offline once opened.
 
+Updates arrive by themselves: the app checks the live link each time it opens. The Today tab shows which version is running, and if a newer one is published while the app is open, a green bar offers to load it.
+
 Built for **India Runs on Voice 2026** (Scaler × Wispr Flow), Small business track.
 
 ## Why
