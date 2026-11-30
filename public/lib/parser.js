@@ -14,6 +14,11 @@
 
 import { tokenize, phoneticKey, levenshtein, hasDevanagari, transliterateWord, tidyName } from './text.js';
 import { Q } from './ledger.js';
+import { COMMON_ITEMS, findCommonItem } from './catalog.js';
+
+// A shop item that came from the catalog also understands any names added to the catalog
+// later (for shops saved before), like Marathi "गव्हाचा" for wheat.
+const CATALOG_BY_KEY = new Map(COMMON_ITEMS.map((c) => [c.key, c]));
 
 const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(phoneticKey));
 const keyMap = (groups) => {
@@ -81,7 +86,7 @@ const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 
 // What an item cost to buy, and the margin: "cheeni kitne mein kharidi thi?", "खरेदी किंमत",
 // "cheeni pe kitna munafa hai?", "purchase price of sugar".
 const PURCHASE = keySet(['kharid', 'kharida', 'kharidi', 'kharide', 'kharidna', 'kharidne', 'kharedi', 'lagat', 'laagat',
-  'purchase', 'purchased', 'cost', 'munafa', 'munafaa', 'nafa', 'nafaa', 'fayda', 'faayda', 'profit', 'margin', 'ghata', 'tota', 'loss']);
+  'purchase', 'purchased', 'munafa', 'munafaa', 'nafa', 'nafaa', 'fayda', 'faayda', 'profit', 'margin', 'ghata', 'tota', 'loss']);
 // Who the stock came from: "Sharma Traders se", "शर्मा कडून" (name before), "from Sharma" (after).
 const SUPPLIER_BEFORE = keySet(['se', 'kadun', 'kadoon']);
 const SUPPLIER_AFTER = keySet(['from']);
@@ -107,7 +112,10 @@ const EVERYONE = keySet(['sabka', 'sabke', 'sabki', 'sabhi', 'sabhika', 'sabhike
 const NAMES = keySet(['naam', 'nam', 'naav', 'nav', 'nave', 'names', 'name', 'list', 'yadi', 'suchi']);
 // Words that really mean udhaar. ("baaki" alone can also mean "left over".)
 const CREDIT = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'credit', 'khata', 'khate', 'khaate']);
-const PRICE = keySet(['daam', 'dam', 'rate', 'bhav', 'bhaav', 'kimat', 'keemat', 'price']);
+const PRICE = keySet(['daam', 'dam', 'rate', 'bhav', 'bhaav', 'kimat', 'keemat', 'price', 'cost', 'costs']);
+// "gehu kitne ka hai?", "गहू कितीला?", "how much is wheat?": the price, not the stock.
+const HOW_MUCH = keySet(['kitne', 'kitna', 'kitni', 'kiti']);
+const FOR_PRICE = keySet(['ka', 'ki', 'ke', 'la', 'is', 'are', 'for']);
 const BALANCE = keySet(['baaki', 'baki', 'bakaya', 'udhaar', 'udhar', 'balance', 'dena', 'dene', 'hisaab', 'hisab', 'khata', 'owe', 'owes', 'due', 'pending', 'outstanding']);
 const TODAY = keySet(['aaj', 'aj', 'today', 'aajchi', 'aajcha', 'aajchya']);
 const SOLD = keySet(['becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikri', 'vikri', 'vikla', 'vikle', 'sale', 'sales', 'kamai', 'dhanda', 'galla', 'collection', 'sold', 'sell', 'selling', 'earned', 'earning']);
@@ -174,7 +182,9 @@ const LOANWORDS = {
 function buildLexicon(state) {
   const phrases = [];
   for (const item of state.items) {
-    const words = new Set([...(item.aliases || []), ...(LOANWORDS[item.key] || []), item.names?.roman, item.names?.en, item.names?.hi, item.names?.mr].filter(Boolean));
+    const known = CATALOG_BY_KEY.get(item.key);
+    const words = new Set([...(item.aliases || []), ...(LOANWORDS[item.key] || []), ...(known ? known.aliases : []),
+      item.names?.roman, item.names?.en, item.names?.hi, item.names?.mr].filter(Boolean));
     for (const w of words) {
       const keys = tokenize(w).map((t) => t.key);
       if (keys.length) phrases.push({ itemId: item.id, keys });
@@ -568,7 +578,14 @@ export function parseUtterance(text, state) {
     const ids = [...new Set(tags.filter((t) => t?.type === 'item').map((t) => t.itemId))];
     return { ...result, intent: 'ask_cost', lines: ids.map((itemId) => ({ itemId, spoken: '', q: null, amount: null })) };
   }
-  if (has(PRICE) && hasItems) {
+  const asksHowMuchFor = tokens.some((t, i) => (HOW_MUCH.has(t.key) || t.key === 'much') && FOR_PRICE.has(tokens[i + 1]?.key))
+    || tokens.some((t) => t.key === 'kitila');
+  // A common item that is not in this shop's list yet: say so, and how to add it.
+  if (!hasItems && !result.customer && !said.length && (has(PRICE) || has(PURCHASE) || has(QUESTION) || has(STOCK_LEFT) || has(EXPIRY) || asksHowMuchFor)) {
+    const known = tokens.map((t) => findCommonItem(t.raw)).find(Boolean);
+    if (known) return { ...result, intent: 'ask_not_in_list', itemKey: known.key };
+  }
+  if (hasItems && (has(PRICE) || (asksHowMuchFor && !has(STOCK_LEFT) && !has(STOCK_WORDS)))) {
     const item = tags.find((t) => t?.type === 'item');
     return { ...result, intent: 'ask_price', lines: [{ itemId: item.itemId, spoken: '', q: null, amount: null }] };
   }

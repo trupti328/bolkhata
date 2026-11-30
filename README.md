@@ -121,7 +121,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-170 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
+171 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 

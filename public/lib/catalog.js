@@ -11,7 +11,7 @@ import { tokenize } from './text.js';
 const item = (key, hi, mr, en, unit, aliases = []) => ({ key, names: { hi, mr, en, roman: key.replace(/_/g, ' ') }, unit, aliases });
 
 export const COMMON_ITEMS = [
-  item('gehu', 'गेहूँ', 'गहू', 'Wheat', 'kg', ['gehu', 'gehun', 'gehoon', 'gahu', 'wheat', 'गेहूं']),
+  item('gehu', 'गेहूँ', 'गहू', 'Wheat', 'kg', ['gehu', 'gehun', 'gehoon', 'gahu', 'wheat', 'गेहूं', 'gavha', 'गव्हाचा', 'गव्हाची', 'गव्हाचे', 'गव्हाला']),
   item('jowar', 'ज्वार', 'ज्वारी', 'Jowar', 'kg', ['jowar', 'jwar', 'jwari', 'sorghum']),
   item('bajra', 'बाजरा', 'बाजरी', 'Bajra', 'kg', ['bajra', 'bajri', 'millet']),
   item('maida', 'मैदा', 'मैदा', 'Maida', 'kg', ['maida', 'refined flour']),

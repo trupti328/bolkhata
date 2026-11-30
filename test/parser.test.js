@@ -384,3 +384,20 @@ test('Marathi and Hindi case endings on items: साखरेचा, तेल�
   assert.equal(parse('डाळीची खरेदी किंमत').intent, 'ask_cost');
   assert.equal(parse('कुणाचे किती बाकी आहेत?').intent, 'ask_debtors', 'kunache (whose) is never an item');
 });
+
+test('asking the price of wheat: in the list, not in it yet, and in many phrasings', async () => {
+  const { findCommonItem } = await import('../public/lib/catalog.js');
+  const { addItem } = await import('../public/lib/ledger.js');
+  assert.equal(parse('wheat ka daam kya hai').intent, 'ask_not_in_list', 'sample shop has no wheat: say so');
+  assert.equal(parse('What is the cost of wheat?').itemKey, 'gehu');
+  const known = findCommonItem('wheat');
+  const shop = addItem(state, { key: known.key, names: known.names, aliases: ['gehu'], unit: 'kg', price: 3200 }).state;
+  const wheat = shop.items.find((i) => i.key === 'gehu').id;
+  for (const text of ['What is the cost of wheat?', 'गेहूं कितने का है', 'How much is wheat?', 'गव्हाचा भाव काय', 'wheat ki keemat']) {
+    const r = parseUtterance(text, shop);
+    assert.equal(r.intent, 'ask_price', text);
+    assert.deepEqual(r.lines.map((l) => l.itemId), [wheat], text);
+  }
+  assert.equal(parseUtterance('How much wheat is left?', shop).intent, 'ask_stock', 'how much is LEFT is still stock');
+  assert.equal(parseUtterance('What is the purchase price of wheat?', shop).intent, 'ask_cost');
+});

@@ -13,7 +13,9 @@ import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuant
 import { tokenize, phoneticKey, tidyName } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL, dateOf, daysUntil } from './format.js';
-import { findCommonItem } from './catalog.js';
+import { findCommonItem, COMMON_ITEMS } from './catalog.js';
+
+const COMMON_BY_KEY = new Map(COMMON_ITEMS.map((c) => [c.key, c]));
 
 // "चीनी कितने किलो?": the unit carries the grammar, so no item needs a gender.
 const askQuantity = (R, item, lang) => R.askQuantity(itemName(item, lang), UNIT_LABEL[item?.unit]?.[lang]);
@@ -64,6 +66,10 @@ function start(state, heard, now, lang, p) {
       return advance(state, base, 0, now);
     case 'correct_last':
       return startCorrection(state, base, now);
+    case 'ask_not_in_list': {
+      const known = COMMON_BY_KEY.get(p.itemKey);
+      return result(state, null, R.notInList(known.names[lang] || known.names.en));
+    }
     case 'ask_expiry': {
       // One item: its expiry. No item: everything in stock that expires within 30 days (or has).
       const levels = L.stockLevels(state);
