@@ -159,6 +159,9 @@ h2 { font-size: 16px; margin: 18px 2px 8px; color: var(--muted); font-weight: 60
 .add-box[open] > summary { border-bottom: 1px solid var(--line); }
 .add-box .add-item { margin: 0; padding: 10px 12px 12px; }
 .add-person { grid-template-columns: 1fr; }
+.add-item .wide { grid-column: 1 / -1; }
+.date-label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.stock-item .sub.expiring { color: var(--red); font-weight: 600; }
 
 /* ---------- confirm card ---------- */
 .sheet {

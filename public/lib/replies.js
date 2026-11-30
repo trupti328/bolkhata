@@ -15,7 +15,7 @@ export const REPLIES = {
     payment: (d) => (d.advance
       ? `${d.name} ने ${d.amount} दिए। उनका ${d.owed} ही बाकी था, ${d.advance} एडवांस रहेगा।`
       : `${d.name} ने ${d.amount} दिए। अब ${d.after} बाकी रहेगा।`),
-    stock: (d) => `माल आया: ${d.lines}${d.cost ? `, ${d.cost} रुपये का` : ''}।`,
+    stock: (d) => `माल आया: ${d.lines}${d.cost ? `, ${d.cost} रुपये का` : ''}${d.supplier ? `, ${d.supplier} से` : ''}${d.expiry ? `, एक्सपायरी ${d.expiry}` : ''}।`,
     correction: (body) => `पिछली एंट्री हटाकर नई लिखूँ: ${body}`,
     remove: (summary) => `पिछली एंट्री (${summary}) हटा दूँ?`,
     confirm: 'सही है?',
@@ -36,7 +36,10 @@ export const REPLIES = {
     priceSaved: (name, after, unit) => `दाम बदल दिया। ${name} अब ₹${after} ${unit}।`,
     stockCount: (name, counted, before, diff, more) => `गिनती: ${name} ${counted}। ऐप में ${before} था, ${diff} ${more ? 'ज़्यादा' : 'कम'} लिखूँगा।`,
     stockSame: (name, counted) => `${name}: ऐप में भी ${counted} ही है। कुछ बदलना नहीं है।`,
-    cost: (name, buy, sell, unit, margin, profit) => `पिछली खरीद: ${name} ₹${buy} ${unit}। बिक्री का दाम ₹${sell}, यानी ₹${margin} ${unit} का ${profit ? 'मुनाफ़ा' : 'घाटा'}।`,
+    expiryOf: (name, date, days) => `${name}: एक्सपायरी ${date}${days < 0 ? ' (एक्सपायर हो गया)' : ` (${days} दिन बाकी)`}।`,
+    noExpiry: (name) => `${name}: एक्सपायरी लिखी नहीं है।`,
+    expiringSoon: (list) => (list ? `30 दिन में एक्सपायर: ${list}।` : '30 दिन में कुछ भी एक्सपायर नहीं हो रहा।'),
+    cost: (name, buy, sell, unit, margin, profit, supplier) => `पिछली खरीद${supplier ? ` (${supplier} से)` : ''}: ${name} ₹${buy} ${unit}। बिक्री का दाम ₹${sell}, यानी ₹${margin} ${unit} का ${profit ? 'मुनाफ़ा' : 'घाटा'}।`,
     noCost: (name, sell, unit) => `${name}: खरीद का दाम अभी लिखा नहीं है। बिक्री का दाम ₹${sell} ${unit}। अगली बार माल आने पर दाम भी बोलिए।`,
     newItem: (name, price, unit) => `${name} नया सामान है, ₹${price} ${unit} के दाम पर सूची में जोड़ूँगा।`,
     askWhichLine: 'किस सामान का?',
@@ -68,7 +71,7 @@ export const REPLIES = {
     payment: (d) => (d.advance
       ? `${d.name} यांनी ${d.amount} दिले. त्यांचे फक्त ${d.owed} बाकी होते, ${d.advance} आगाऊ राहील.`
       : `${d.name} यांनी ${d.amount} दिले. आता ${d.after} बाकी राहील.`),
-    stock: (d) => `माल आला: ${d.lines}${d.cost ? `, ${d.cost} रुपयांचा` : ''}.`,
+    stock: (d) => `माल आला: ${d.lines}${d.cost ? `, ${d.cost} रुपयांचा` : ''}${d.supplier ? `, ${d.supplier} कडून` : ''}${d.expiry ? `, एक्सपायरी ${d.expiry}` : ''}.`,
     correction: (body) => `मागची नोंद काढून नवीन लिहू: ${body}`,
     remove: (summary) => `मागची नोंद (${summary}) काढू का?`,
     confirm: 'बरोबर आहे का?',
@@ -89,7 +92,10 @@ export const REPLIES = {
     priceSaved: (name, after, unit) => `किंमत बदलली. ${name} आता ₹${after} प्रति ${unit}.`,
     stockCount: (name, counted, before, diff, more) => `मोजणी: ${name} ${counted}. ॲपमध्ये ${before} होते, ${diff} ${more ? 'जास्त' : 'कमी'} लिहितो.`,
     stockSame: (name, counted) => `${name}: ॲपमध्येही ${counted}च आहे. काही बदलायचे नाही.`,
-    cost: (name, buy, sell, unit, margin, profit) => `मागील खरेदी: ${name} ₹${buy} प्रति ${unit}. विक्री किंमत ₹${sell}, म्हणजे ₹${margin} प्रति ${unit} ${profit ? 'नफा' : 'तोटा'}.`,
+    expiryOf: (name, date, days) => `${name}: एक्सपायरी ${date}${days < 0 ? ' (एक्सपायर झाले)' : ` (${days} दिवस बाकी)`}.`,
+    noExpiry: (name) => `${name}: एक्सपायरी लिहिलेली नाही.`,
+    expiringSoon: (list) => (list ? `30 दिवसांत एक्सपायर: ${list}.` : '30 दिवसांत काहीही एक्सपायर होत नाही.'),
+    cost: (name, buy, sell, unit, margin, profit, supplier) => `मागील खरेदी${supplier ? ` (${supplier} कडून)` : ''}: ${name} ₹${buy} प्रति ${unit}. विक्री किंमत ₹${sell}, म्हणजे ₹${margin} प्रति ${unit} ${profit ? 'नफा' : 'तोटा'}.`,
     noCost: (name, sell, unit) => `${name}: खरेदी किंमत अजून लिहिलेली नाही. विक्री किंमत ₹${sell} प्रति ${unit}. पुढच्या वेळी माल आल्यावर किंमतही सांगा.`,
     newItem: (name, price, unit) => `${name} नवीन माल आहे, ₹${price} प्रति ${unit} दराने यादीत जोडतो.`,
     askWhichLine: 'कोणत्या मालाचे?',
@@ -121,7 +127,7 @@ export const REPLIES = {
     payment: (d) => (d.advance
       ? `${d.name} paid ₹${d.amount}. Only ₹${d.owed} was owed, so ₹${d.advance} stays as advance.`
       : `${d.name} paid ₹${d.amount}. ₹${d.after} will be left to pay.`),
-    stock: (d) => `${d.lines} arrived${d.cost ? `, for ₹${d.cost}` : ''}.`,
+    stock: (d) => `${d.lines} arrived${d.cost ? `, for ₹${d.cost}` : ''}${d.supplier ? ` from ${d.supplier}` : ''}${d.expiry ? `, expiry ${d.expiry}` : ''}.`,
     correction: (body) => `Replace the last entry with: ${body}`,
     remove: (summary) => `Remove the last entry (${summary})?`,
     confirm: 'Correct?',
@@ -142,7 +148,10 @@ export const REPLIES = {
     priceSaved: (name, after, unit) => `Price changed. ${name} is now ₹${after} per ${unit}.`,
     stockCount: (name, counted, before, diff, more) => `Count: ${name} ${counted}. The app had ${before}; I'll record ${diff} ${more ? 'more' : 'less'}.`,
     stockSame: (name, counted) => `${name}: the app already has ${counted}. Nothing to change.`,
-    cost: (name, buy, sell, unit, margin, profit) => `Last bought: ${name} at ₹${buy} per ${unit}. Selling price ₹${sell}, so ₹${margin} per ${unit} ${profit ? 'profit' : 'loss'}.`,
+    expiryOf: (name, date, days) => `${name}: expiry ${date}${days < 0 ? ' (expired)' : ` (${days} days left)`}.`,
+    noExpiry: (name) => `${name}: no expiry date recorded.`,
+    expiringSoon: (list) => (list ? `Expiring within 30 days: ${list}.` : 'Nothing expires in the next 30 days.'),
+    cost: (name, buy, sell, unit, margin, profit, supplier) => `Last bought${supplier ? ` from ${supplier}` : ''}: ${name} at ₹${buy} per ${unit}. Selling price ₹${sell}, so ₹${margin} per ${unit} ${profit ? 'profit' : 'loss'}.`,
     noCost: (name, sell, unit) => `${name}: no purchase price recorded yet. Selling price ₹${sell} per ${unit}. Next time stock arrives, say what it cost.`,
     newItem: (name, price, unit) => `${name} is a new item; I'll add it at ₹${price} per ${unit}.`,
     askWhichLine: 'For which item?',

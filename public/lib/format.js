@@ -68,3 +68,16 @@ export function dayOf(iso, lang = 'hi') {
   const d = new Date(iso);
   return d.toLocaleDateString(lang === 'en' ? 'en-IN' : `${lang}-IN`, { day: 'numeric', month: 'short', numberingSystem: 'latn' });
 }
+
+// An expiry date ("2027-03-12") as "12 मार्च 2027" / "12 Mar 2027".
+export function dateOf(isoDate, lang = 'hi') {
+  const [y, m, d] = String(isoDate).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(lang === 'en' ? 'en-IN' : `${lang}-IN`, { day: 'numeric', month: 'short', year: 'numeric', numberingSystem: 'latn' });
+}
+
+// Whole days from today to a date: 0 is today, negative once it has passed.
+export function daysUntil(isoDate, now = new Date()) {
+  const [y, m, d] = String(isoDate).split('-').map(Number);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((new Date(y, m - 1, d) - today) / 86400000);
+}

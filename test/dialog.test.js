@@ -321,10 +321,10 @@ test('a new item is added by voice: its price is asked, and it is saved with the
 });
 
 test('purchase price and margin, by voice, in three languages', () => {
-  assert.equal(talk(['cheeni kitne mein kharidi thi']).said[0], 'पिछली खरीद: चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।');
-  assert.equal(talk(['चीनी पर कितना मुनाफ़ा है?']).said[0], 'पिछली खरीद: चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।');
-  assert.equal(talk(['साखरेची खरेदी किंमत किती?'], fresh(), 'mr').said[0], 'मागील खरेदी: साखर ₹39 प्रति किलो. विक्री किंमत ₹45, म्हणजे ₹6 प्रति किलो नफा.');
-  assert.equal(talk(['What is the purchase price of oil?'], fresh(), 'en').said[0], 'Last bought: Oil (1 L) at ₹225 per packet. Selling price ₹250, so ₹25 per packet profit.');
+  assert.equal(talk(['cheeni kitne mein kharidi thi']).said[0], 'पिछली खरीद (Sharma Traders से): चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।');
+  assert.equal(talk(['चीनी पर कितना मुनाफ़ा है?']).said[0], 'पिछली खरीद (Sharma Traders से): चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।');
+  assert.equal(talk(['साखरेची खरेदी किंमत किती?'], fresh(), 'mr').said[0], 'मागील खरेदी (Sharma Traders कडून): साखर ₹39 प्रति किलो. विक्री किंमत ₹45, म्हणजे ₹6 प्रति किलो नफा.');
+  assert.equal(talk(['What is the purchase price of oil?'], fresh(), 'en').said[0], 'Last bought from Gupta Agency: Oil (1 L) at ₹225 per packet. Selling price ₹250, so ₹25 per packet profit.');
   assert.match(talk(['atta kitne mein kharida tha']).said[0], /^आटा: खरीद का दाम अभी लिखा नहीं है। बिक्री का दाम ₹45 किलो।/);
   const t = talk(['cheeni kitne mein kharidi thi']);
   assert.equal(t.state.entries.length, fresh().entries.length, 'a question saves nothing');
@@ -352,4 +352,17 @@ test('a shelf count is saved as an adjustment entry, never an edit', () => {
   assert.equal(stock(talk(['30 kg sugar left', 'yes'], fresh(), 'en').state, 'cheeni'), 30);
   assert.equal(talk(['cheeni 40 kilo bachi hai']).said[0], 'चीनी: ऐप में भी 40 किलो ही है। कुछ बदलना नहीं है।');
   assert.equal(talk(['cheeni kitni bachi hai']).said[0], 'स्टॉक में चीनी 40 किलो है।', 'the question still works');
+});
+
+test('supplier and expiry on a delivery (shopkeepers asked for both)', () => {
+  const t = talk(['Sharma Traders se bees kilo cheeni aayi, 800 rupaye ki', 'haan']);
+  assert.equal(t.said[0], 'माल आया: चीनी 20 किलो, 800 रुपये का, Sharma Traders से। सही है?');
+  assert.equal(t.state.entries.at(-1).supplier, 'Sharma Traders');
+  assert.equal(talk(['शर्मा कडून वीस किलो साखर आली'], fresh(), 'mr').said[0], 'माल आला: साखर 20 किलो, शर्मा कडून. बरोबर आहे का?');
+  assert.equal(talk(['Received 20 kg sugar from Sharma Traders'], fresh(), 'en').said[0], 'Sugar 20 kg arrived from Sharma Traders. Correct?');
+  assert.match(talk(['Ramesh Gupta se 200 aaye']).said[0], /^रमेश गुप्ता ने 200 दिए/, 'money from a customer is still a payment');
+  // The sample shop's oil expires in 20 days.
+  assert.match(talk(['kya expire hone wala hai?']).said[0], /^30 दिन में एक्सपायर: तेल /);
+  assert.match(talk(['tel ki expiry kab hai?']).said[0], /^तेल: एक्सपायरी .* \(20 दिन बाकी\)।$/);
+  assert.equal(talk(['atta ki expiry kab hai']).said[0], 'आटा: एक्सपायरी लिखी नहीं है।');
 });

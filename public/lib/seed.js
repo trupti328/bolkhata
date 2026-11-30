@@ -60,10 +60,11 @@ export const SAMPLE_CUSTOMERS = [
 // paid: rupees, or 'all' for a fully paid sale.
 const HISTORY = [
   // Deliveries with their cost (rupees), so purchase price and margin show from the start.
-  { day: -9, type: 'stock_in', lines: [['cheeni', 30]], cost: 1170, heard: 'tees kilo cheeni aayi, 1170 rupaye ki' },
-  { day: -9, type: 'stock_in', lines: [['tel', 10]], cost: 2250, heard: 'das packet tel aaya, 2250 rupaye ka' },
-  { day: -9, type: 'stock_in', lines: [['dal', 10]], cost: 1250, heard: 'das kilo dal aayi, 1250 rupaye ki' },
-  { day: -9, type: 'stock_in', lines: [['chawal', 25]], cost: 1250, heard: 'pachchis kilo chawal aaya, 1250 rupaye ka' },
+  // expiryDays: days from today, so the sample always has one item close to expiry.
+  { day: -9, type: 'stock_in', lines: [['cheeni', 30]], cost: 1170, supplier: 'Sharma Traders', expiryDays: 300, heard: 'Sharma Traders se tees kilo cheeni aayi, 1170 rupaye ki' },
+  { day: -9, type: 'stock_in', lines: [['tel', 10]], cost: 2250, supplier: 'Gupta Agency', expiryDays: 20, heard: 'Gupta Agency se das packet tel aaya, 2250 rupaye ka' },
+  { day: -9, type: 'stock_in', lines: [['dal', 10]], cost: 1250, supplier: 'Sharma Traders', expiryDays: 150, heard: 'Sharma Traders se das kilo dal aayi, 1250 rupaye ki' },
+  { day: -9, type: 'stock_in', lines: [['chawal', 25]], cost: 1250, supplier: 'Patil Rice Mill', expiryDays: 200, heard: 'Patil Rice Mill se pachchis kilo chawal aaya, 1250 rupaye ka' },
   { day: -9, customer: 'suresh_jain', lines: [['chawal', 10], ['tel', 2]], paid: 300,
     heard: 'Suresh ne das kilo chawal aur do tel liye, teen sau diye, baaki udhaar' },
   { day: -8, customer: 'meena_joshi', lines: [['besan', 1], ['sabun', 1]], paid: 50,
@@ -138,6 +139,10 @@ export function buildSampleState(now = new Date()) {
       draft = quotePayment(state, { customerId, amount: paise(h.amount) });
     } else if (h.type === 'stock_in') {
       draft = quoteStockIn(state, { lines: h.lines.map(([key, qty]) => ({ itemId: itemIds[key], q: Math.round(qty * Q) })), cost: paise(h.cost) });
+      const expires = startOfDay(now);
+      expires.setDate(expires.getDate() + h.expiryDays);
+      const iso = `${expires.getFullYear()}-${String(expires.getMonth() + 1).padStart(2, '0')}-${String(expires.getDate()).padStart(2, '0')}`;
+      draft = { ...draft, supplier: h.supplier, expiry: iso };
     } else {
       const lines = h.lines.map(([key, qty]) => ({ itemId: itemIds[key], q: Math.round(qty * Q) }));
       const total = lines.reduce((sum, l) => sum + lineAmount(l.q, state.items.find((i) => i.id === l.itemId).price), 0);

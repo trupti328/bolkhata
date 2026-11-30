@@ -198,7 +198,17 @@ export function lastPurchase(state, itemId) {
     const e = active[i];
     if (e.type !== 'stock_in' || !(e.cost > 0) || e.lines.length !== 1) continue;
     const [line] = e.lines;
-    if (line.itemId === itemId && line.q > 0) return { perUnit: Math.round((e.cost * Q) / line.q), at: e.at, entryId: e.id };
+    if (line.itemId === itemId && line.q > 0) return { perUnit: Math.round((e.cost * Q) / line.q), at: e.at, entryId: e.id, supplier: e.supplier || null };
+  }
+  return null;
+}
+
+// The expiry date of the newest delivery of an item that had one ("2027-03-12"), or null.
+export function latestExpiry(state, itemId) {
+  const active = activeEntries(state);
+  for (let i = active.length - 1; i >= 0; i -= 1) {
+    const e = active[i];
+    if (e.type === 'stock_in' && e.expiry && e.lines.some((l) => l.itemId === itemId)) return { expiry: e.expiry, supplier: e.supplier || null, at: e.at };
   }
   return null;
 }

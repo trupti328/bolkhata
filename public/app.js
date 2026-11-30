@@ -7,7 +7,7 @@ import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
 import { respond, commit, refresh, startEntry } from './lib/dialog.js';
 import { parseUtterance } from './lib/parser.js';
 import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
-import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL } from './lib/format.js';
+import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL, dateOf, daysUntil } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
@@ -181,8 +181,10 @@ function entryHtml({ entry: e, reversed }) {
     if (e.udhaar) badges += `<span class="badge red">${u.udhaar} ${rupee(e.udhaar)}</span>`;
   } else if (e.type === 'payment') {
     badges += `<span class="badge green">${u.payment} ${rupee(e.amount)}</span>`;
-  } else if (e.type === 'stock_in' && e.cost) {
-    badges += `<span class="badge">${u.cost} ${rupee(e.cost)}</span>`;
+  } else if (e.type === 'stock_in' && (e.cost || e.supplier || e.expiry)) {
+    if (e.cost) badges += `<span class="badge">${u.cost} ${rupee(e.cost)}</span>`;
+    if (e.supplier) badges += `<span class="badge">${esc(u.fromWho(e.supplier))}</span>`;
+    if (e.expiry) badges += `<span class="badge${daysUntil(e.expiry) <= 30 ? ' red' : ''}">${u.expiry} ${esc(dateOf(e.expiry, app.lang))}</span>`;
   } else if (counted) {
     badges += `<span class="badge${e.q < 0 ? ' red' : ''}">${e.q < 0 ? '−' : '+'}${qty(Math.abs(e.q), counted.unit, app.lang)}</span>`;
   }
@@ -259,10 +261,13 @@ function stockView() {
     const unit = UNIT_LABEL[it.unit][app.lang];
     const last = L.lastPurchase(s, it.id);
     const margin = last ? it.price - last.perUnit : 0;
-    const bought = last ? `<div class="sub">${u.buy} ${rupee(last.perUnit)}/${unit} · ${margin >= 0 ? u.margin : u.loss} ${rupee(Math.abs(margin))}</div>` : '';
+    const bought = last ? `<div class="sub">${u.buy} ${rupee(last.perUnit)}/${unit} · ${margin >= 0 ? u.margin : u.loss} ${rupee(Math.abs(margin))}${last.supplier ? ` · ${esc(u.fromWho(last.supplier))}` : ''}</div>` : '';
+    const ex = q > 0 ? L.latestExpiry(s, it.id) : null;
+    const days = ex ? daysUntil(ex.expiry) : null;
+    const expiry = ex ? `<div class="sub${days <= 30 ? ' expiring' : ''}">${u.expiry} ${esc(dateOf(ex.expiry, app.lang))}${days < 0 ? ` · ${u.expired}` : days <= 30 ? ` · ${u.expiresIn(days)}` : ''}</div>` : '';
     return `<div class="stock-item${low ? ' low' : ''}">
       <div><div class="name">${esc(itemName(it, app.lang))}</div>
-      <div class="sub">${u.price} ${rupee(it.price)}/${unit}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div>${bought}</div>
+      <div class="sub">${u.price} ${rupee(it.price)}/${unit}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div>${bought}${expiry}</div>
       <div class="left">${qty(q, it.unit, app.lang)}</div>
       <button type="button" class="edit-btn" data-edit-item="${it.id}" aria-label="${esc(u.edit)}" title="${esc(u.edit)}">✎</button>
     </div>${app.editItem === it.id ? `
@@ -286,6 +291,8 @@ function stockView() {
       <select name="stockItem" required aria-label="${u.item}"><option value="">${u.chooseItem}</option>${choose}</select>
       <input name="q" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="${esc(u.quantity)}" aria-label="${esc(u.quantity)}" value="${esc(qValue)}">
       <input name="cost" type="number" inputmode="decimal" min="0" step="any" placeholder="₹" aria-label="${esc(u.cost)}">
+      <input name="supplier" class="wide" autocomplete="off" placeholder="${esc(u.supplierPlaceholder)}" aria-label="${esc(u.supplier)}">
+      <label class="wide date-label">${u.expiryOptional}<input name="expiry" type="date"></label>
       <button type="submit">${u.next}</button>
     </form></details>
     <details class="add-box"${pre.name ? ' open' : ''}><summary>＋ ${u.addItem}</summary>
@@ -380,6 +387,18 @@ function typedCustomer(text) {
   return { status: 'new', name: latin, local: hasDevanagari(clean) ? clean : '' };
 }
 
+// Supplier and expiry typed on a delivery's card. Like the name box, no redraw: they do not
+// change any total, and a redraw could swallow a tap on Save.
+function applyDeliveryDetails() {
+  const supplier = $('cardSupplier');
+  const expiry = $('cardExpiry');
+  if (!app.pending || (!supplier && !expiry)) return;
+  const req = { ...app.pending.req };
+  if (supplier) req.supplier = supplier.value.trim().replace(/\s+/g, ' ') || null;
+  if (expiry) req.expiry = expiry.value || null;
+  app.pending = refresh(app.state, { ...app.pending, req, idle: true });
+}
+
 // Use what is in the name box. The card is not redrawn here: redrawing while the
 // shopkeeper taps Save could swallow the tap. Errors show on the next redraw or on Save.
 function applyTypedName(value) {
@@ -462,6 +481,8 @@ function renderSheet() {
   }
   if (req.intent === 'stock_in') {
     html += `<div class="field"><label for="cardCost">${u.cost} (₹)</label><input id="cardCost" type="number" inputmode="decimal" min="0" data-field="cost" value="${req.cost != null ? req.cost / 100 : ''}"></div>`;
+    html += `<div class="field"><label for="cardSupplier">${u.supplier}</label><input id="cardSupplier" type="text" data-field="supplier" autocomplete="off" placeholder="${esc(u.supplierPlaceholder)}" value="${esc(req.supplier || '')}"></div>`;
+    html += `<div class="field"><label for="cardExpiry">${u.expiryOptional}</label><input id="cardExpiry" type="date" data-field="expiry" value="${esc(req.expiry || '')}"></div>`;
   }
   if (!d) html += `<p class="card-error">${u.errors[p.error] || u.errors.error}</p>`;
   html += actionsHtml(Boolean(d));
@@ -489,6 +510,10 @@ function onCardChange(event) {
   if (!field || !app.pending) return;
   if (field === 'newName') {
     applyTypedName(el.value);
+    return;
+  }
+  if (field === 'supplier' || field === 'expiry') {
+    applyDeliveryDetails();
     return;
   }
   if (field === 'customer' && el.value === 'type') {
@@ -623,6 +648,7 @@ function stopListening() {
 
 async function onSave() {
   if (!app.pending) return;
+  applyDeliveryDetails();
   const nameBox = $('cardNewName');
   if (nameBox) applyTypedName(nameBox.value);
   const lang = app.pending.req.lang || app.lang;
@@ -720,6 +746,7 @@ async function stockInFromForm(form) {
   const req = {
     intent: 'stock_in', customer: null, lines: [{ itemId, spoken: '', q: Math.round(q * L.Q), amount: null }],
     paidMode: null, paid: null, amount: null, cost: cost >= 0 ? Math.round(cost * 100) : null, heard: '', lang: app.lang,
+    supplier: form.elements.supplier.value.trim().replace(/\s+/g, ' ') || null, expiry: form.elements.expiry.value || null,
   };
   const reply = applyOutcome(startEntry(app.state, req, new Date()), { follow: false });
   await sayAloud(reply, app.lang);

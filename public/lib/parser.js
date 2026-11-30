@@ -82,6 +82,11 @@ const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 
 // "cheeni pe kitna munafa hai?", "purchase price of sugar".
 const PURCHASE = keySet(['kharid', 'kharida', 'kharidi', 'kharide', 'kharidna', 'kharidne', 'kharedi', 'lagat', 'laagat',
   'purchase', 'purchased', 'cost', 'munafa', 'munafaa', 'nafa', 'nafaa', 'fayda', 'faayda', 'profit', 'margin', 'ghata', 'tota', 'loss']);
+// Who the stock came from: "Sharma Traders se", "शर्मा कडून" (name before), "from Sharma" (after).
+const SUPPLIER_BEFORE = keySet(['se', 'kadun', 'kadoon']);
+const SUPPLIER_AFTER = keySet(['from']);
+// Expiry questions: "kya expire hone wala hai?", "cheeni ki expiry kab hai?", "एक्सपायरी".
+const EXPIRY = new Set([...['expiry', 'expire', 'expires', 'expired', 'expairi', 'ekspayri'].map(phoneticKey), ...tokenize('एक्सपायरी एक्सपायर').map((t) => t.key)]);
 // Counting the shelf: "ginti", "मोजणी", "count".
 const COUNT = keySet(['ginti', 'ginati', 'count', 'counted', 'mojni', 'mojli', 'mojla']);
 // Case endings an item can carry (as spelling keys), longest first: साखरेची -> sakhrechi.
@@ -361,6 +366,36 @@ function findNewName(text, tokens, tags) {
   return null;
 }
 
+// The supplier in a stock sentence: up to three name words before "se" / "कडून", or after
+// "from". Only when stock is arriving ("aaya", "received"). The words are marked so they
+// are never read as a customer or an item.
+function findSupplier(text, tokens, tags) {
+  if (!tokens.some((t) => STOCK_IN.has(t.key) && !STOCK_WORDS.has(t.key))) return null;
+  // Only a stock sentence (an item, a unit, or "maal" / "stock"): "Ramesh se 200 aaye" stays a payment.
+  if (!tags.some((t) => t && (t.type === 'item' || t.type === 'unit')) && !tokens.some((t) => STOCK_WORDS.has(t.key))) return null;
+  const nameWord = (j) => j >= 0 && j < tokens.length && !tags[j] && !isVocabulary(tokens[j], null) && tokens[j].key.length >= 2;
+  for (let i = 0; i < tokens.length; i += 1) {
+    let from = -1;
+    let to = -1;
+    if (SUPPLIER_BEFORE.has(tokens[i].key)) {
+      from = i;
+      while (i - from < 3 && nameWord(from - 1)) from -= 1;
+      to = i;
+    } else if (SUPPLIER_AFTER.has(tokens[i].key)) {
+      to = i + 1;
+      while (to - i <= 3 && nameWord(to)) to += 1;
+      from = i + 1;
+    }
+    if (from >= 0 && to > from) {
+      const words = tokens.slice(from, to);
+      for (let j = from; j < to; j += 1) tags[j] = { type: 'supplier' };
+      const local = words.map((t) => localFormOf(text, t.raw)).filter(Boolean);
+      return local.length === words.length ? local.join(' ') : tidyName(words.map((t) => t.raw).join(' '));
+    }
+  }
+  return null;
+}
+
 // ---------- quantities ----------
 
 export function toQuantity(value, spokenUnit, item) {
@@ -478,6 +513,7 @@ export function parseUtterance(text, state) {
 
   const lex = buildLexicon(state);
   const tags = tag(tokens, lex);
+  const supplier = findSupplier(text, tokens, tags); // before customers: a supplier is never a customer
   const found = findCustomers(tokens, tags, lex);
   if (found) {
     result.customer = found.result;
@@ -522,6 +558,11 @@ export function parseUtterance(text, state) {
     const lines = readLines(tokens, tags, state, new Set(), { allowByAmount: false }).filter((l) => l.itemId && l.q != null);
     if (lines.length) return { ...result, intent: 'stock_count', lines: lines.slice(0, 1) };
   }
+  // Expiry: "cheeni ki expiry kab hai?" (that item), "kya expire hone wala hai?" (everything soon).
+  if (has(EXPIRY) && !arriving && !said.length && !result.customer) {
+    const ids = [...new Set(tags.filter((t) => t?.type === 'item').map((t) => t.itemId))];
+    return { ...result, intent: 'ask_expiry', lines: ids.map((itemId) => ({ itemId, spoken: '', q: null, amount: null })) };
+  }
   // A question about what an item cost to buy (no quantity, no customer): never a sale.
   if (has(PURCHASE) && hasItems && !result.customer && !tags.some((t) => t?.type === 'num')) {
     const ids = [...new Set(tags.filter((t) => t?.type === 'item').map((t) => t.itemId))];
@@ -546,7 +587,7 @@ export function parseUtterance(text, state) {
   }
   // Stock coming in with no item named: ask which item and how much, never "not understood".
   if (!hasItems && !result.customer && !hasQuantity && !has(QUESTION) && (has(STOCK_WORDS) || has(STOCK_IN)) && has(ADD_STOCK)) {
-    return { ...result, intent: 'stock_in', lines: [], missing: ['stock_lines'] };
+    return { ...result, intent: 'stock_in', lines: [], supplier, missing: ['stock_lines'] };
   }
   if (has(QUESTION) && has(BALANCE) && !hasItems && !readMoney(tokens, tags, new Set()).some((m) => m.marked)) {
     result.intent = 'ask_balance';
@@ -572,6 +613,7 @@ export function parseUtterance(text, state) {
     if (hasItems || lines.some((l) => !l.itemId && l.spoken)) {
       result.intent = 'stock_in';
       result.lines = lines;
+      result.supplier = supplier;
       const money = readMoney(tokens, tags, consumed);
       result.cost = money.length ? money[money.length - 1].paise : null;
       if (result.lines.some((l) => l.q === null)) result.missing.push('quantity');

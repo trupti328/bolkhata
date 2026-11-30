@@ -63,7 +63,9 @@ Prefer tapping? The Customers tab has **＋ New customer** (add a phone number a
 | Sunita ka kitna baaki hai? | "सुनीता देशमुख का 350 रुपये बाकी है।" Nothing saved |
 | Aaj kitna becha? / Aaj ka hisaab batao | Today's sales, cash and new udhaar |
 | Cheeni kitni bachi hai? / How much sugar is left? | "स्टॉक में चीनी 40 किलो है।" and opens the Stock tab |
-| Cheeni kitne mein kharidi thi? / साखरेची खरेदी किंमत? | "पिछली खरीद: चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।" The Stock tab shows bought-at and margin for every item |
+| Cheeni kitne mein kharidi thi? / साखरेची खरेदी किंमत? | "पिछली खरीद (Sharma Traders से): चीनी ₹39 किलो। बिक्री का दाम ₹45, यानी ₹6 किलो का मुनाफ़ा।" The Stock tab shows bought-at and margin for every item |
+| Sharma Traders se bees kilo cheeni aayi / Received 20 kg sugar from Sharma | Stock with its supplier. The card also takes an expiry date; items expiring within 30 days turn red in the Stock tab (asked for by shopkeepers) |
+| Kya expire hone wala hai? / Tel ki expiry kab hai? | "30 दिन में एक्सपायर: तेल …" / "तेल: एक्सपायरी … (20 दिन बाकी)" |
 | Cheeni ka daam 48 karo / साखरेचा भाव 48 करा | "नया दाम: चीनी ₹48 किलो (अभी ₹45)। सही है?" Past sales keep their price |
 | Cheeni 30 kilo bachi hai / साखर 30 किलो शिल्लक आहे | Shelf count: "ऐप में 40 किलो था, 10 किलो कम लिखूँगा।" Saved as an adjustment entry, never an edit. Or tap ✎ on any item in the Stock tab |
 | Kaunsa maal khatam hone wala hai? / Kya mangwana hai? | Low stock and what to order |
@@ -119,7 +121,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-169 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
+170 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 

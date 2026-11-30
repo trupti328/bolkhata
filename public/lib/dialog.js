@@ -12,7 +12,7 @@ import * as L from './ledger.js';
 import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone, localFormOf } from './parser.js';
 import { tokenize, phoneticKey, tidyName } from './text.js';
 import { replies } from './replies.js';
-import { money, qty, itemName, personName, UNIT_LABEL } from './format.js';
+import { money, qty, itemName, personName, UNIT_LABEL, dateOf, daysUntil } from './format.js';
 import { findCommonItem } from './catalog.js';
 
 // "चीनी कितने किलो?": the unit carries the grammar, so no item needs a gender.
@@ -52,7 +52,7 @@ export function respond(state, pending, text, { now = new Date(), lang = 'hi', l
 
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
-  const base = { intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, heard, lang };
+  const base = { intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, expiry: null, heard, lang };
 
   switch (p.intent) {
     case 'sale':
@@ -64,6 +64,24 @@ function start(state, heard, now, lang, p) {
       return advance(state, base, 0, now);
     case 'correct_last':
       return startCorrection(state, base, now);
+    case 'ask_expiry': {
+      // One item: its expiry. No item: everything in stock that expires within 30 days (or has).
+      const levels = L.stockLevels(state);
+      if (p.lines.length) {
+        const said = p.lines.map((l) => {
+          const item = itemOf(state, l.itemId);
+          const ex = L.latestExpiry(state, item.id);
+          return ex ? R.expiryOf(itemName(item, lang), dateOf(ex.expiry, lang), daysUntil(ex.expiry, now)) : R.noExpiry(itemName(item, lang));
+        });
+        return result(state, null, said.join(' '), { show: { view: 'stock' } });
+      }
+      const soon = state.items
+        .map((item) => ({ item, ex: L.latestExpiry(state, item.id) }))
+        .filter(({ item, ex }) => ex && levels.get(item.id) > 0 && daysUntil(ex.expiry, now) <= 30)
+        .sort((a, b) => a.ex.expiry.localeCompare(b.ex.expiry))
+        .map(({ item, ex }) => `${itemName(item, lang)} ${dateOf(ex.expiry, lang)}`).join(', ');
+      return result(state, null, R.expiringSoon(soon), { show: { view: 'stock' } });
+    }
     case 'ask_cost': {
       // Purchase price, selling price and margin, per unit, for each item asked about.
       const said = p.lines.map((l) => {
@@ -72,7 +90,7 @@ function start(state, heard, now, lang, p) {
         const last = L.lastPurchase(state, item.id);
         if (!last) return R.noCost(itemName(item, lang), money(item.price), unit);
         const margin = item.price - last.perUnit;
-        return R.cost(itemName(item, lang), money(last.perUnit), money(item.price), unit, money(Math.abs(margin)), margin >= 0);
+        return R.cost(itemName(item, lang), money(last.perUnit), money(item.price), unit, money(Math.abs(margin)), margin >= 0, last.supplier);
       });
       return result(state, null, said.join(' '), { show: { view: 'stock' } });
     }
@@ -256,7 +274,11 @@ export function buildDraft(state, req) {
     return { state: s, draft: L.quoteSale(s, { customerId, lines, paid }) };
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount }) };
-  if (req.intent === 'stock_in') return { state: s, draft: L.quoteStockIn(s, { lines: reqLines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost }) };
+  if (req.intent === 'stock_in') {
+    const draft = L.quoteStockIn(s, { lines: reqLines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost });
+    // Who it came from, and when it expires: kept with the delivery (shopkeepers asked for both).
+    return { state: s, draft: { ...draft, ...(req.supplier ? { supplier: req.supplier } : {}), ...(req.expiry ? { expiry: req.expiry } : {}) } };
+  }
   if (req.intent === 'set_price') {
     const item = itemOf(s, reqLines[0]?.itemId);
     if (!item) throw new L.LedgerError('unknown_item');
@@ -309,7 +331,10 @@ function readBackBody(s, req, draft) {
     const q = (v) => qty(v, item.unit, req.lang);
     return R.stockCount(itemName(item, req.lang), q(draft.counted), q(draft.before), q(Math.abs(draft.q)), draft.q > 0);
   }
-  return R.stock({ lines: lineText(s, draft.lines, req.lang), cost: draft.cost ? money(draft.cost) : '' });
+  return R.stock({
+    lines: lineText(s, draft.lines, req.lang), cost: draft.cost ? money(draft.cost) : '',
+    supplier: draft.supplier || '', expiry: draft.expiry ? dateOf(draft.expiry, req.lang) : '',
+  });
 }
 
 // Too many questions. An entry falls back to the editable card; a question has
