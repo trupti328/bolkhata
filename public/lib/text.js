@@ -130,6 +130,13 @@ export function levenshtein(a, b) {
   return prev[b.length];
 }
 
+// A person's name in Latin letters for English screens: each word capitalised, and the
+// final "aa" that Devanagari spelling leaves (करीना -> kareenaa) shortened: Kareena.
+export const tidyName = (latin) => String(latin || '').trim().split(/\s+/).filter(Boolean)
+  .map((w) => w.replace(/aa$/i, 'a'))
+  .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+  .join(' ');
+
 export const hasDevanagari = (text) => /[ऀ-ॿ]/.test(String(text));
 
 // Turn raw speech into tokens: { raw, key }.

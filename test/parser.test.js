@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer } from '../public/lib/parser.js';
 import { buildSampleState } from '../public/lib/seed.js';
-import { transliterate } from '../public/lib/text.js';
+import { transliterate, tidyName } from '../public/lib/text.js';
 
 const state = buildSampleState(new Date(2026, 10, 28, 15, 0, 0));
 const cid = (name) => state.customers.find((c) => c.name === name).id;
@@ -318,6 +318,23 @@ for (const text of ['Mehta bhai ne do kilo cheeni li, udhaar', 'Mehta aunty ne d
     assert.match(c.local || c.name, /^(Mehta|मेहता)$/);
   });
 }
+
+test('English said while the phone listens in Hindi: "Karina bought 5 L of oil"', () => {
+  for (const text of ['Karina bought this, 5 L of oil, and this', 'करीना बॉट दिस, 5 लीटर ऑयल, एंड दिस']) {
+    const r = parse(text);
+    assert.equal(r.intent, 'sale', text);
+    assert.equal(r.customer?.status, 'new', text);
+    assert.match(r.customer.local || r.customer.name, /^(Karina|करीना)$/, text);
+    assert.deepEqual(lineSummary(r), [[iid('tel'), 5000, null]], text);
+  }
+  assert.equal(parse('करीना बॉट दिस, 5 लीटर ऑयल').customer.name, 'Kareena', 'no stray "aa" at the end');
+});
+
+test('new names are tidied for English screens', () => {
+  assert.equal(tidyName('kareenaa'), 'Kareena');
+  assert.equal(tidyName('  ramesh   gupta '), 'Ramesh Gupta');
+  assert.equal(tidyName('aarti'), 'Aarti', 'only a final aa is shortened');
+});
 
 test('titles, respect words and pronouns are never a new name', () => {
   for (const t of ['Aunty ne do kilo cheeni li', 'She paid 200', 'यांनी दोन किलो साखर घेतली']) assert.notEqual(parse(t).customer?.status, 'new', t);

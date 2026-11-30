@@ -12,7 +12,7 @@
 //   lines:    [{ itemId, spoken, q, amount }]   q in thousandths of the item's unit
 //   paidMode: 'amount' | 'all' | 'none' | null  ('none' = everything on udhaar)
 
-import { tokenize, phoneticKey, levenshtein, hasDevanagari, transliterateWord } from './text.js';
+import { tokenize, phoneticKey, levenshtein, hasDevanagari, transliterateWord, tidyName } from './text.js';
 import { Q } from './ledger.js';
 
 const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(phoneticKey));
@@ -63,7 +63,7 @@ function hundredsOf(key) {
 
 const UNITS = keyMap([
   ['kg', ['kilo', 'kg', 'kgs', 'kilogram', 'kelo']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
-  ['litre', ['litre', 'liter', 'litar', 'leetar', 'ltr', 'litres', 'liters']], ['ml', ['ml', 'mili', 'millilitre']],
+  ['litre', ['litre', 'liter', 'litar', 'leetar', 'ltr', 'litres', 'liters', 'l', 'lt', 'lts', 'ltrs']], ['ml', ['ml', 'mili', 'millilitre']],
   ['packet', ['packet', 'packets', 'paket', 'paiket', 'pocket', 'pakit', 'paakit', 'puda', 'pudi', 'pack']],
   ['piece', ['piece', 'pieces', 'pis', 'pcs', 'nag']], ['dozen', ['dozen', 'darjan', 'dajan', 'dazan']],
 ]);
@@ -113,7 +113,8 @@ const TITLES = keySet(['ji', 'bhai', 'bhaiya', 'didi', 'tai', 'akka', 'kaka', 'k
 // Marathi respect, written as its own word: "मेहता यांनी", "यांना", "यांचे".
 const RESPECT = keySet(['yaannee', 'yaannaa', 'yaanche', 'yaanchi', 'yaancha', 'yaanchya']);
 // English: "Mehta bought ...", "Mehta paid 200".
-const EN_MARKERS = keySet(['bought', 'took', 'paid', 'gave', 'owes', 'purchased', 'got', 'has']);
+// Also as Chrome's Hindi recognition writes them in Devanagari: बॉट (bought), टुक (took), पेड (paid), गेव (gave).
+const EN_MARKERS = keySet(['bought', 'took', 'paid', 'gave', 'owes', 'purchased', 'got', 'has', 'bot', 'baut', 'tuk', 'ped', 'gev']);
 const NAME_SUFFIXES = ['ne', 'la', 'na', 'ni', 'chi', 'cha', 'che', 'chya', 'ka', 'ki', 'ke', 'ko', 'kade', 'ji'].map(phoneticKey);
 const ORDINALS = keyMap([[0, ['pehla', 'pehle', 'pahila', 'pahile', 'first']], [1, ['dusra', 'doosra', 'dusre', 'dusara', 'second']]]);
 const PAST = keySet(['tha', 'thi', 'the', 'hota', 'hoti', 'hote']);
@@ -143,10 +144,20 @@ const FUNCTION = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'aur', 'and',
 
 // ---------- lexicon built from the shop's own items and customers ----------
 
+// English item words spoken while the phone listens in Hindi come back in Devanagari:
+// ऑयल (oil) -> "oyal", राइस -> "raais". Added by item key, so shops saved before this
+// change understand them too. (Not "tee" for tea: it would match Marathi ती, "she".)
+const LOANWORDS = {
+  tel: ['oil', 'oyal', 'oyil', 'aayal', 'aayil'], cheeni: ['sugar', 'shugar'], doodh: ['milk', 'milak'],
+  chawal: ['rice', 'rais', 'raais'], sabun: ['soap', 'sop', 'sope'], anda: ['egg', 'eggs', 'eg', 'egs'],
+  bread: ['bread', 'bred'], biscuit: ['biscuit', 'biscuits', 'biskit'], atta: ['flour', 'flor', 'flaur'],
+  namak: ['salt', 'solt', 'saalt'],
+};
+
 function buildLexicon(state) {
   const phrases = [];
   for (const item of state.items) {
-    const words = new Set([...(item.aliases || []), item.names?.roman, item.names?.en, item.names?.hi, item.names?.mr].filter(Boolean));
+    const words = new Set([...(item.aliases || []), ...(LOANWORDS[item.key] || []), item.names?.roman, item.names?.en, item.names?.hi, item.names?.mr].filter(Boolean));
     for (const w of words) {
       const keys = tokenize(w).map((t) => t.key);
       if (keys.length) phrases.push({ itemId: item.id, keys });
@@ -294,8 +305,6 @@ function isVocabulary(token, tag) {
     || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k) || PEOPLE.has(k) || EVERYONE.has(k) || NAMES.has(k) || WHO.has(k);
 }
 
-const capitalise = (word) => word.charAt(0).toUpperCase() + word.slice(1);
-
 // The Devanagari word the shopkeeper actually said for a name we only have in
 // Latin letters ("imran" -> "इमरान", "imranne" -> "इमरान"), so a new customer added
 // in Hindi or Marathi keeps the spelling Chrome heard.
@@ -309,7 +318,7 @@ function localFormOf(text, latin) {
   }
   return '';
 }
-const newName = (text, latin) => ({ name: capitalise(latin), local: localFormOf(text, latin) });
+const newName = (text, latin) => ({ name: tidyName(latin), local: localFormOf(text, latin) });
 
 // A name the shop does not know yet: the word before ne / ko / ka ("Imran ne ..."),
 // or a first word with the Marathi "-ne" stuck on ("Imranne ...").
@@ -634,7 +643,7 @@ export function isNewName(text) {
   const skip = keySet(['ke', 'ka', 'ki', 'naam', 'nam', 'par', 'pe', 'ji', 'likho', 'likh', 'do', 'nave', 'navavar', 'naye', 'grahak']);
   const words = tokenize(text).filter((t) => !skip.has(t.key) && !NO.has(t.key) && !YES.has(t.key) && !CORRECTION.has(t.key));
   if (!words.length || words.length > 2 || words.some((t) => isVocabulary(t, null) || t.key.length < 3)) return null;
-  const name = words.map((t) => capitalise(t.raw)).join(' ');
+  const name = tidyName(words.map((t) => t.raw).join(' '));
   const local = words.map((t) => localFormOf(text, t.raw)).filter(Boolean).join(' ');
   return { name, local };
 }
