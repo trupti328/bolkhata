@@ -54,7 +54,7 @@ export function respond(state, pending, text, { now = new Date(), lang = 'hi', l
 
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
-  const base = { intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, expiry: null, heard, lang };
+  const base = { intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang };
 
   switch (p.intent) {
     case 'sale':
@@ -318,7 +318,8 @@ function readBackBody(s, req, draft) {
       lines: lineText(s, draft.lines, req.lang),
       total: money(draft.total), paid: money(draft.paid), udhaar: money(draft.udhaar),
       raw: { paid: draft.paid, udhaar: draft.udhaar },
-      cash: !draft.customerId,
+      cash: !draft.customerId && req.via !== 'upi',
+      upi: req.via === 'upi',
     });
   }
   if (draft.type === 'payment') {

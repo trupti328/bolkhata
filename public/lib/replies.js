@@ -11,7 +11,7 @@ const paidPart = {
 
 export const REPLIES = {
   hi: {
-    sale: (d) => `${d.newName ? `${d.newName} नए ग्राहक हैं, उनका खाता खोलूँगा। ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}। ${paidPart.hi(d)}${d.cash ? ' (नकद)' : ''}।`,
+    sale: (d) => `${d.newName ? `${d.newName} नए ग्राहक हैं, उनका खाता खोलूँगा। ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}। ${paidPart.hi(d)}${d.cash ? ' (नकद)' : d.upi ? ' (UPI)' : ''}।`,
     payment: (d) => (d.advance
       ? `${d.name} ने ${d.amount} दिए। उनका ${d.owed} ही बाकी था, ${d.advance} एडवांस रहेगा।`
       : `${d.name} ने ${d.amount} दिए। अब ${d.after} बाकी रहेगा।`),
@@ -68,7 +68,7 @@ export const REPLIES = {
     keepUnsaved: 'एंट्री स्क्रीन पर रखी है, अभी लिखी नहीं।',
   },
   mr: {
-    sale: (d) => `${d.newName ? `${d.newName} नवीन ग्राहक आहेत, त्यांचे खाते उघडतो. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${paidPart.mr(d)}${d.cash ? ' (रोख)' : ''}.`,
+    sale: (d) => `${d.newName ? `${d.newName} नवीन ग्राहक आहेत, त्यांचे खाते उघडतो. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${paidPart.mr(d)}${d.cash ? ' (रोख)' : d.upi ? ' (UPI)' : ''}.`,
     payment: (d) => (d.advance
       ? `${d.name} यांनी ${d.amount} दिले. त्यांचे फक्त ${d.owed} बाकी होते, ${d.advance} आगाऊ राहील.`
       : `${d.name} यांनी ${d.amount} दिले. आता ${d.after} बाकी राहील.`),
@@ -125,7 +125,7 @@ export const REPLIES = {
     keepUnsaved: 'नोंद स्क्रीनवर ठेवली आहे, अजून लिहिली नाही.',
   },
   en: {
-    sale: (d) => `${d.newName ? `${d.newName} is a new customer; I'll open an account. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${paidPart.en(d)}${d.cash ? ' (cash)' : ''}.`,
+    sale: (d) => `${d.newName ? `${d.newName} is a new customer; I'll open an account. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${paidPart.en(d)}${d.cash ? ' (cash)' : d.upi ? ' (UPI)' : ''}.`,
     payment: (d) => (d.advance
       ? `${d.name} paid ₹${d.amount}. Only ₹${d.owed} was owed, so ₹${d.advance} stays as advance.`
       : `${d.name} paid ₹${d.amount}. ₹${d.after} will be left to pay.`),

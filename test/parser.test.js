@@ -401,3 +401,23 @@ test('asking the price of wheat: in the list, not in it yet, and in many phrasin
   assert.equal(parseUtterance('How much wheat is left?', shop).intent, 'ask_stock', 'how much is LEFT is still stock');
   assert.equal(parseUtterance('What is the purchase price of wheat?', shop).intent, 'ask_cost');
 });
+
+// Round 1 acceptance sentences that once went wrong.
+import { respond as _respond } from '../public/lib/dialog.js';
+import { buildSampleState as _seed } from '../public/lib/seed.js';
+const _say = (lines) => { let s = _seed(new Date(2026, 10, 28, 15)), p = null, r; const out = []; for (const l of lines) { r = _respond(s, p, l, { now: new Date(2026, 10, 28, 15), lang: 'hi' }); s = r.state; p = r.pending; out.push(r.say); } return out; };
+
+test('"UPI se" is how the walk-in paid, not a supplier or a customer', () => {
+  const [first] = _say(['Do Maggi aur ek Parle-G becha, UPI se']);
+  assert.equal(first, 'मैगी 2 पैकेट, बिस्किट 1 पैकेट। कुल 38, पूरे पैसे मिले (UPI)। सही है?');
+});
+
+test('"42 rupaye kilo" is a rate: 25 kg costs 1,050', () => {
+  const [first] = _say(['Aaj 25 kilo cheeni aayi, 42 rupaye kilo']);
+  assert.match(first, /चीनी 25 किलो, 1,050 रुपये का/);
+});
+
+test('"ek Dettol sabun" keeps the quantity across the brand word', () => {
+  const [first] = _say(['Ek Dettol sabun becha']);
+  assert.match(first, /साबुन 1 नग। कुल 40/);
+});

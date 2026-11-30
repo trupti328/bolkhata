@@ -79,6 +79,8 @@ const PAID = keySet(['diye', 'diya', 'die', 'di', 'dile', 'dila', 'dili', 'dilet
 const UDHAAR = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'khata', 'khate', 'khaate', 'credit', 'baaki', 'baki', 'bakaya']);
 const LATER = keySet(['nantar', 'baad', 'baadmein', 'later']);
 const CASH = keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda']);
+// Paid by phone: "UPI se", "GPay kiya", "PhonePe pe". Paid in full, and never a supplier name.
+const UPI = keySet(['upi', 'yupi', 'gpay', 'googlepay', 'phonepe', 'paytm', 'bhim', 'online', 'qr', 'scan', 'scanner']);
 const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'poore', 'purna', 'sagla', 'sagle', 'full']);
 const PAISE = keySet(['paise', 'paisa', 'money', 'paisa']);
 const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'stocks', 'mangaya', 'mangwaya', 'mangvaya', 'arrived',
@@ -90,6 +92,7 @@ const PURCHASE = keySet(['kharid', 'kharida', 'kharidi', 'kharide', 'kharidna', 
 // Who the stock came from: "Sharma Traders se", "शर्मा कडून" (name before), "from Sharma" (after).
 const SUPPLIER_BEFORE = keySet(['se', 'kadun', 'kadoon']);
 const SUPPLIER_AFTER = keySet(['from']);
+const PER = keySet(['per', 'prati', 'har', 'each']);
 // Words that come before "se" without being a supplier: "pehle se" (already), "dukaan se".
 const NOT_SUPPLIER = keySet(['pehle', 'pahle', 'kab', 'jab', 'tab', 'yahan', 'yaha', 'wahan', 'vahan', 'idhar', 'udhar', 'shuru', 'baad', 'upar',
   'neeche', 'niche', 'ghar', 'dukaan', 'dukan', 'market', 'bazaar', 'bazar', 'kahan', 'kaha', 'kisi', 'kis', 'sabse', 'usse', 'isse', 'mujhse', 'tumse', 'aapse']);
@@ -311,7 +314,9 @@ function tag(tokens, lex) {
     const next = tags[span.end];
     const nextKey = tokens[span.end]?.key;
     const prev = tags[span.start - 1];
-    const keep = ['unit', 'item', 'money'].includes(next?.type) || PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item';
+    // Also with one brand word before the item: "ek Dettol sabun", "do Amul doodh".
+    const brand = !next && nextKey && !isVocabulary(tokens[span.end], null) && tags[span.end + 1]?.type === 'item';
+    const keep = ['unit', 'item', 'money'].includes(next?.type) || brand || PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item';
     if (!keep) tags[span.start] = null;
   }
   return tags;
@@ -370,7 +375,7 @@ const newName = (text, latin) => ({ name: tidyName(latin), local: localFormOf(te
 function findNewName(text, tokens, tags) {
   const marks = (t) => Boolean(t) && (PARTICLES.has(t.key) || RESPECT.has(t.key) || EN_MARKERS.has(t.key));
   for (let i = 0; i < tokens.length - 1; i += 1) {
-    if (isVocabulary(tokens[i], tags[i]) || tokens[i].key.length < 3) continue;
+    if (isVocabulary(tokens[i], tags[i]) || UPI.has(tokens[i].key) || tokens[i].key.length < 3) continue;
     // "Mehta ne", "Mehta yanni", "Mehta bought", or with a title between: "Mehta bhai ne".
     if (marks(tokens[i + 1]) || (TITLES.has(tokens[i + 1].key) && marks(tokens[i + 2]))) return newName(text, tokens[i].raw);
   }
@@ -392,7 +397,7 @@ function findSupplier(text, tokens, tags) {
   // No arrival word is needed: "X se" with goods is a delivery (a sale says "X ne" or "X ko"),
   // and Chrome sometimes mishears "आई" (arrived), as in "…20 किलो चीनी ए आरएस 800 रुपए की".
   if (!tags.some((t) => t && (t.type === 'item' || t.type === 'unit')) && !tokens.some((t) => STOCK_WORDS.has(t.key))) return null;
-  const nameWord = (j) => j >= 0 && j < tokens.length && !tags[j] && !isVocabulary(tokens[j], null) && !NOT_SUPPLIER.has(tokens[j].key) && tokens[j].key.length >= 2;
+  const nameWord = (j) => j >= 0 && j < tokens.length && !tags[j] && !isVocabulary(tokens[j], null) && !NOT_SUPPLIER.has(tokens[j].key) && !UPI.has(tokens[j].key) && tokens[j].key.length >= 2;
   for (let i = 0; i < tokens.length; i += 1) {
     let from = -1;
     let to = -1;
@@ -453,7 +458,10 @@ function readLines(tokens, tags, state, consumed, { allowByAmount }) {
       const span = spanEndingAt(j - 1);
       if (span) { amount = Math.round(span.value * 100); consumed.add(span); }
     } else {
-      const span = spanEndingAt(it.start - 1);
+      let span = spanEndingAt(it.start - 1);
+      // One brand word in between: "ek Dettol sabun", "do Amul doodh".
+      const b = it.start - 1;
+      if (!span && b >= 1 && !tags[b] && !isVocabulary(tokens[b], null)) span = spanEndingAt(b - 1);
       if (span) { value = span.value; consumed.add(span); }
     }
 
@@ -633,7 +641,7 @@ export function parseUtterance(text, state) {
   // 3. Stock arriving: "bees kilo cheeni aayi, 800 rupaye ki". Also for an item that is not
   // in the list yet ("50 kilo wheat aaya"): it stays a stock entry, so the quantity is kept
   // while the shopkeeper adds the new item.
-  if ((hasItems || hasQuantity) && (has(STOCK_IN) || supplier) && !result.customer) {
+  if ((hasItems || hasQuantity) && (has(STOCK_IN) || supplier) && !result.customer && !(has(SOLD) && !has(STOCK_IN))) {
     const consumed = new Set();
     const lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
     if (hasItems || lines.some((l) => !l.itemId && l.spoken)) {
@@ -641,7 +649,15 @@ export function parseUtterance(text, state) {
       result.lines = lines;
       result.supplier = supplier;
       const money = readMoney(tokens, tags, consumed);
-      result.cost = money.length ? money[money.length - 1].paise : null;
+      const last = money.length ? money[money.length - 1] : null;
+      result.cost = last ? last.paise : null;
+      // "42 rupaye kilo", "42 ka kilo", "42 per kilo": a rate, so the bill is rate x quantity.
+      if (last && lines.length === 1 && lines[0].q !== null) {
+        let k = last.span.end;
+        if (tags[k]?.type === 'money') k += 1;
+        if (CONNECT.has(tokens[k]?.key) || PER.has(tokens[k]?.key)) k += 1;
+        if (tags[k]?.type === 'unit') result.cost = Math.round((last.paise * lines[0].q) / Q);
+      }
       if (result.lines.some((l) => l.q === null)) result.missing.push('quantity');
       return result;
     }
@@ -653,6 +669,7 @@ export function parseUtterance(text, state) {
   if (lines.length) {
     result.intent = 'sale';
     result.lines = lines;
+    if (has(UPI)) result.via = 'upi';
     const money = readMoney(tokens, tags, consumed);
     const paidMoney = money.find((m) => m.marked) || (money.length === 1 && (has(UDHAAR) || has(PAID)) ? money[0] : null);
     if (paidMoney) {
@@ -661,7 +678,7 @@ export function parseUtterance(text, state) {
     } else if (has(LATER) || has(UDHAAR)) {
       result.paidMode = 'none';
       result.paid = 0;
-    } else if (has(CASH) || (has(PAISE) && has(PAID)) || (has(ALL) && has(PAID))) {
+    } else if (has(CASH) || has(UPI) || (has(PAISE) && has(PAID)) || (has(ALL) && has(PAID))) {
       result.paidMode = 'all';
     }
     if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
