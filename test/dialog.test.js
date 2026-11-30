@@ -388,3 +388,13 @@ test('a delivery is still a delivery when Chrome mishears "आई" (arrived)', (
   assert.equal(t.state.entries.at(-1).supplier, 'शर्मा ट्रेडर्स');
   assert.match(talk(['Ramesh Gupta se 200 aaye']).said[0], /^रमेश गुप्ता ने 200 दिए/, 'money alone is still a payment');
 });
+
+test('English at the counter: "two kilos", "expiring", and Auto mode answers in English', () => {
+  const t = talk(['Meena took two kilos of sugar, on credit', 'Yes'], fresh(), 'en');
+  assert.equal(t.said[0], 'Meena Joshi: Sugar 2 kg. total ₹90, all on udhaar. Correct?');
+  assert.equal(t.said[1], 'Saved. Meena Joshi owes ₹130.');
+  assert.match(talk(['What is expiring soon?'], fresh(), 'en').said[0], /^Expiring within 30 days: Oil \(1 L\) /);
+  // Auto mode (lang hi on screen, not locked): a clearly English sentence is answered in English.
+  const out = respond(fresh(), null, 'Received 20 kg sugar from Sharma Traders', { now: NOW, lang: 'hi' });
+  assert.deepEqual([out.lang, out.langSure, out.say], ['en', true, 'Sugar 20 kg arrived from Sharma Traders. Correct?']);
+});

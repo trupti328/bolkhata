@@ -67,7 +67,7 @@ function hundredsOf(key) {
 }
 
 const UNITS = keyMap([
-  ['kg', ['kilo', 'kg', 'kgs', 'kilogram', 'kelo']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
+  ['kg', ['kilo', 'kilos', 'kg', 'kgs', 'kilogram', 'kilograms', 'kelo']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
   ['litre', ['litre', 'liter', 'litar', 'leetar', 'ltr', 'litres', 'liters', 'l', 'lt', 'lts', 'ltrs']], ['ml', ['ml', 'mili', 'millilitre']],
   ['packet', ['packet', 'packets', 'paket', 'paiket', 'pocket', 'pakit', 'paakit', 'puda', 'pudi', 'pack']],
   ['piece', ['piece', 'pieces', 'pis', 'pcs', 'nag']], ['dozen', ['dozen', 'darjan', 'dajan', 'dazan']],
@@ -94,7 +94,7 @@ const SUPPLIER_AFTER = keySet(['from']);
 const NOT_SUPPLIER = keySet(['pehle', 'pahle', 'kab', 'jab', 'tab', 'yahan', 'yaha', 'wahan', 'vahan', 'idhar', 'udhar', 'shuru', 'baad', 'upar',
   'neeche', 'niche', 'ghar', 'dukaan', 'dukan', 'market', 'bazaar', 'bazar', 'kahan', 'kaha', 'kisi', 'kis', 'sabse', 'usse', 'isse', 'mujhse', 'tumse', 'aapse']);
 // Expiry questions: "kya expire hone wala hai?", "cheeni ki expiry kab hai?", "एक्सपायरी".
-const EXPIRY = new Set([...['expiry', 'expire', 'expires', 'expired', 'expairi', 'ekspayri'].map(phoneticKey), ...tokenize('एक्सपायरी एक्सपायर').map((t) => t.key)]);
+const EXPIRY = new Set([...['expiry', 'expire', 'expires', 'expired', 'expiring', 'expairi', 'ekspayri'].map(phoneticKey), ...tokenize('एक्सपायरी एक्सपायर').map((t) => t.key)]);
 // Counting the shelf: "ginti", "मोजणी", "count".
 const COUNT = keySet(['ginti', 'ginati', 'count', 'counted', 'mojni', 'mojli', 'mojla']);
 // Case endings an item can carry (as spelling keys), longest first: साखरेची -> sakhrechi.
@@ -147,7 +147,12 @@ const NAME_SUFFIXES = ['ne', 'la', 'na', 'ni', 'chi', 'cha', 'che', 'chya', 'ka'
 const ORDINALS = keyMap([[0, ['pehla', 'pehle', 'pahila', 'pahile', 'first']], [1, ['dusra', 'doosra', 'dusre', 'dusara', 'second']]]);
 const PAST = keySet(['tha', 'thi', 'the', 'hota', 'hoti', 'hote']);
 const ENGLISH = keySet(['bought', 'took', 'paid', 'gave', 'how', 'much', 'today', 'sold', 'owes', 'owe', 'balance', 'the', 'and', 'what', 'is', 'of',
-  'left', 'available', 'stock', 'stocks', 'show', 'should', 'does', 'did', 'are', 'running', 'which', 'who', 'sell']);
+  'left', 'available', 'stock', 'stocks', 'show', 'should', 'does', 'did', 'are', 'running', 'which', 'who', 'sell',
+  // Everyday English at the counter, so Auto mode knows "Received 20 kg sugar from Sharma" is English.
+  // Not "to" or "in": as Latin letters they are also Hindi (तो, इन).
+  'received', 'from', 'arrived', 'came', 'price', 'purchase', 'cost', 'expiry', 'expiring', 'credit', 'cash', 'rupees', 'profit',
+  'margin', 'add', 'new', 'count', 'set', 'change', 'low', 'most', 'please', 'yes', 'we', 'my', 'for', 'with', 'at', 'on', 'has',
+  'have', 'had', 'was', 'were', 'will']);
 const HINDI_GLUE = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'liya', 'liye', 'diye', 'hai', 'aur', 'kitna', 'kitni', 'kitne', 'baaki', 'udhaar',
   'kya', 'batao', 'bataiye', 'dikhao', 'bacha', 'bachi', 'bache', 'maal', 'mein']);
 const MARATHI = keySet(['ghetla', 'ghetli', 'ghetle', 'dile', 'dila', 'dili', 'nantar', 'deil', 'ahe', 'aahe', 'kiti', 'aala', 'aali',
