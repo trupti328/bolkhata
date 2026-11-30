@@ -149,6 +149,13 @@ h2 { font-size: 16px; margin: 18px 2px 8px; color: var(--muted); font-weight: 60
 .add-item input, .add-item select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; }
 .add-item input[type="number"] { width: 90px; }
 .add-item button { grid-column: 1 / -1; padding: 9px; border: 0; border-radius: 10px; background: var(--green); color: #fff; }
+/* The ＋ boxes (new customer, stock arrived, new item): tap to open the form. */
+.add-box { margin: 0 0 10px; border: 1.5px dashed var(--green-2); border-radius: 12px; background: #fff; }
+.add-box > summary { cursor: pointer; padding: 10px 12px; font-weight: 700; color: var(--green); list-style: none; }
+.add-box > summary::-webkit-details-marker { display: none; }
+.add-box[open] > summary { border-bottom: 1px solid var(--line); }
+.add-box .add-item { margin: 0; padding: 10px 12px 12px; }
+.add-person { grid-template-columns: 1fr; }
 
 /* ---------- confirm card ---------- */
 .sheet {

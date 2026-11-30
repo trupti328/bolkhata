@@ -4,7 +4,7 @@
 
 import * as L from './lib/ledger.js';
 import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
-import { respond, commit, refresh } from './lib/dialog.js';
+import { respond, commit, refresh, startEntry } from './lib/dialog.js';
 import { parseUtterance } from './lib/parser.js';
 import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL } from './lib/format.js';
@@ -220,12 +220,19 @@ function customersView() {
   const u = t();
   const bal = L.balances(s);
   const people = [...s.customers].sort((a, b) => bal.get(b.id) - bal.get(a.id) || personName(a, app.lang).localeCompare(personName(b, app.lang)));
-  return `<h2>${u.tabs.customers} · ${u.totalUdhaar} ${rupee(L.totalUdhaar(s))}</h2><div class="list">${people.map((c) => {
+  const addBox = `<details class="add-box"><summary>${u.addCustomer}</summary>
+    <form class="add-item add-person" id="addCustomer" autocomplete="off">
+      <input name="name" required placeholder="${esc(u.customerName)}" aria-label="${esc(u.customerName)}">
+      <input name="area" placeholder="${esc(u.areaOptional)}" aria-label="${esc(u.areaOptional)}">
+      <input name="phone" type="tel" inputmode="numeric" placeholder="${esc(u.phoneOptional)}" aria-label="${esc(u.phoneOptional)}">
+      <button type="submit">${u.add}</button>
+    </form></details>`;
+  return `<h2>${u.tabs.customers} · ${u.totalUdhaar} ${rupee(L.totalUdhaar(s))}</h2>${addBox}<div class="list">${people.map((c) => {
     const b = bal.get(c.id);
     const text = b > 0 ? rupee(b) : b < 0 ? `${u.advance} ${rupee(-b)}` : u.owesNothing;
     const open = app.openCustomer === c.id;
     const remind = open && b > 0
-      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(u.remindText(personName(c, app.lang), money(b)))}">${u.remind}</a>`
+      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/${c.phone ? `91${c.phone}` : ''}?text=${encodeURIComponent(u.remindText(personName(c, app.lang), money(b)))}">${u.remind}</a>`
       : '';
     const history = open ? `<div class="history">${L.visibleEntries(s, { customerId: c.id, limit: 20 }).map(entryHtml).join('') || emptyHtml()}</div>` : '';
     return `<button type="button" class="person${open ? ' open' : ''}" data-customer="${c.id}" aria-expanded="${open}">
@@ -251,14 +258,24 @@ function stockView() {
     </div>`;
   }).join('');
   const units = L.UNITS.map((x) => `<option value="${x}">${UNIT_LABEL[x][app.lang]}</option>`).join('');
-  return `<h2>${u.tabs.stock}</h2><div class="list">${rows}</div>
-    <h2>${u.addItem}</h2>
+  const byName = [...s.items].sort((a, b) => itemName(a, app.lang).localeCompare(itemName(b, app.lang)));
+  const choose = byName.map((it) => `<option value="${it.id}">${esc(itemName(it, app.lang))} (${UNIT_LABEL[it.unit][app.lang]})</option>`).join('');
+  return `<h2>${u.tabs.stock}</h2>
+    <details class="add-box"><summary>${u.stockArrived}</summary>
+    <form class="add-item" id="stockIn" autocomplete="off">
+      <select name="stockItem" required aria-label="${u.item}"><option value="">${u.chooseItem}</option>${choose}</select>
+      <input name="q" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="${esc(u.quantity)}" aria-label="${esc(u.quantity)}">
+      <input name="cost" type="number" inputmode="decimal" min="0" step="any" placeholder="₹" aria-label="${esc(u.cost)}">
+      <button type="submit">${u.next}</button>
+    </form></details>
+    <details class="add-box"><summary>＋ ${u.addItem}</summary>
     <form class="add-item" id="addItem" autocomplete="off">
       <input name="name" required placeholder="${u.itemName}" aria-label="${u.itemName}">
       <select name="unit" aria-label="${u.unit}">${units}</select>
       <input name="price" type="number" inputmode="decimal" min="0.5" step="0.5" required placeholder="₹" aria-label="${u.price}">
       <button type="submit">${u.add}</button>
-    </form>`;
+    </form></details>
+    <div class="list">${rows}</div>`;
 }
 
 function todayView() {
@@ -274,13 +291,14 @@ function todayView() {
     </div>
     <h2>${u.entriesToday} · ${day.saleCount} ${u.saleCount}, ${day.paymentCount} ${u.paymentCount}</h2>
     <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>
-    <p class="version">${versionText(u)}</p>`;
+    <p class="version" title="${esc(VERSION.commit)}">${versionText(u)}</p>`;
 }
 
-// "Version: 30 Nov, सुबह 8:12 · 5cbbe99" on the live link; "local copy" when run on a laptop.
+// "ऐप अपडेट: 30 नव॰, सुबह 8:30" on the live link; "local copy" when run on a laptop.
+// The commit code is kept only as a tooltip: it means nothing to a shopkeeper.
 function versionText(u) {
   if (!VERSION.commit) return `${u.version}: ${u.localCopy}`;
-  return `${u.version}: ${dayOf(VERSION.built, app.lang)}, ${timeOf(VERSION.built, app.lang)} · ${VERSION.commit}`;
+  return `${u.version}: ${dayOf(VERSION.built, app.lang)}, ${timeOf(VERSION.built, app.lang)}`;
 }
 
 function renderView() {
@@ -607,6 +625,47 @@ function onCancel() {
   render();
 }
 
+// "+ New customer" on the Customers tab. A name typed in Devanagari is kept as typed for
+// Hindi and Marathi, with Latin letters made from it for English. A phone number lets the
+// WhatsApp reminder open the customer's own chat. A name already in the khata just opens it.
+function addCustomerFromForm(form) {
+  const raw = form.elements.name.value.trim().replace(/\s+/g, ' ');
+  if (!raw) return;
+  const local = hasDevanagari(raw) ? raw : '';
+  const name = tidyName(local ? transliterate(raw) : raw);
+  const same = app.state.customers.find((c) => c.name.toLowerCase() === name.toLowerCase() || (local && c.nameLocal === local));
+  if (same) {
+    app.openCustomer = same.id;
+    render();
+    return;
+  }
+  const areaRaw = form.elements.area.value.trim().replace(/\s+/g, ' ');
+  const areaLocal = hasDevanagari(areaRaw) ? areaRaw : '';
+  const area = areaLocal ? tidyName(transliterate(areaRaw)) : areaRaw;
+  const phone = form.elements.phone.value.replace(/\D/g, '').slice(-10);
+  const { state, id } = L.addCustomer(app.state, { name, nameLocal: local, area, areaLocal, phone });
+  app.state = state;
+  app.openCustomer = id;
+  persist();
+  render();
+}
+
+// "+ Stock arrived" on the Stock tab: opens the same read-back card as saying
+// "bees kilo cheeni aayi", so nothing is saved until Save.
+async function stockInFromForm(form) {
+  // Not form.elements.item: that is a built-in function of every form, not the dropdown.
+  const itemId = form.elements.stockItem.value;
+  const q = parseFloat(form.elements.q.value);
+  const cost = parseFloat(form.elements.cost.value);
+  if (!itemId || !(q > 0)) return;
+  const req = {
+    intent: 'stock_in', customer: null, lines: [{ itemId, spoken: '', q: Math.round(q * L.Q), amount: null }],
+    paidMode: null, paid: null, amount: null, cost: cost >= 0 ? Math.round(cost * 100) : null, heard: '', lang: app.lang,
+  };
+  const reply = applyOutcome(startEntry(app.state, req, new Date()), { follow: false });
+  await sayAloud(reply, app.lang);
+}
+
 function addItem(form) {
   const name = form.elements.name.value.trim();
   const price = parseFloat(form.elements.price.value);
@@ -693,9 +752,11 @@ $('sheet').addEventListener('input', (event) => {
 });
 
 document.addEventListener('submit', (event) => {
-  if (event.target.id === 'addItem') {
+  const forms = { addItem, addCustomer: addCustomerFromForm, stockIn: stockInFromForm };
+  const handle = forms[event.target.id];
+  if (handle) {
     event.preventDefault();
-    addItem(event.target);
+    handle(event.target);
   }
 });
 

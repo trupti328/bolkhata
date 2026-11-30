@@ -50,6 +50,8 @@ npm start
 
 Tap the mic and speak, or tap one of the example sentences on the home screen, or type in the box.
 
+Prefer tapping? The Customers tab has **＋ New customer** (add a phone number and the WhatsApp reminder opens their chat), and the Stock tab has **＋ Stock arrived** and **＋ New item**.
+
 | Say | What happens |
 |---|---|
 | Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho | Asks which Ramesh, then reads back total 340, 300 paid, 40 udhaar |
@@ -114,7 +116,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-159 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
+160 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
 
 ## Privacy
 
