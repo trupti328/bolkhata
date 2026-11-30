@@ -82,6 +82,8 @@ const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 
 // "cheeni pe kitna munafa hai?", "purchase price of sugar".
 const PURCHASE = keySet(['kharid', 'kharida', 'kharidi', 'kharide', 'kharidna', 'kharidne', 'kharedi', 'lagat', 'laagat',
   'purchase', 'purchased', 'cost', 'munafa', 'munafaa', 'nafa', 'nafaa', 'fayda', 'faayda', 'profit', 'margin', 'ghata', 'tota', 'loss']);
+// Counting the shelf: "ginti", "मोजणी", "count".
+const COUNT = keySet(['ginti', 'ginati', 'count', 'counted', 'mojni', 'mojli', 'mojla']);
 // Case endings an item can carry (as spelling keys), longest first: साखरेची -> sakhrechi.
 const ITEM_ENDINGS = ['echi', 'echa', 'eche', 'ichi', 'icha', 'iche', 'achi', 'acha', 'ache', 'ela', 'ila', 'ala', 'chi', 'cha', 'che'];
 // "Add new stock", "naya maal aaya", "stock jodna hai": stock is coming in, but no item named yet.
@@ -507,6 +509,19 @@ export function parseUtterance(text, state) {
   if (has(TODAY) && has(SUMMARY) && !result.customer) return { ...result, intent: 'ask_day_summary' };
   if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item' };
   if (has(TODAY) && (has(SOLD) || (has(QUESTION) && !has(BALANCE)))) return { ...result, intent: 'ask_today' };
+  const said = tags.filter((t) => t?.type === 'num');
+  const arriving = tokens.some((t) => STOCK_IN.has(t.key) && !STOCK_WORDS.has(t.key));
+  // A new price: "gehu ka daam 34 karo", "गव्हाचा भाव 34 करा", "set the price of wheat to 34".
+  if (hasItems && has(PRICE) && said.length && !result.customer && !has(QUESTION) && !arriving) {
+    const item = tags.find((t) => t?.type === 'item');
+    return { ...result, intent: 'set_price', lines: [{ itemId: item.itemId, spoken: '', q: null, amount: null }], amount: Math.round(said[0].span.value * 100) };
+  }
+  // A shelf count: "gehu 30 kilo bacha hai", "गहू 30 किलो शिल्लक आहे", "30 kg wheat left", "stock mein 30 kilo gehu hai".
+  if (hasItems && said.length && !result.customer && !has(QUESTION) && !arriving && !has(PAID) && !has(CREDIT) && !has(PRICE)
+    && (has(STOCK_LEFT) || has(STOCK_WORDS) || has(COUNT))) {
+    const lines = readLines(tokens, tags, state, new Set(), { allowByAmount: false }).filter((l) => l.itemId && l.q != null);
+    if (lines.length) return { ...result, intent: 'stock_count', lines: lines.slice(0, 1) };
+  }
   // A question about what an item cost to buy (no quantity, no customer): never a sale.
   if (has(PURCHASE) && hasItems && !result.customer && !tags.some((t) => t?.type === 'num')) {
     const ids = [...new Set(tags.filter((t) => t?.type === 'item').map((t) => t.itemId))];

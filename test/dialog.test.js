@@ -329,3 +329,27 @@ test('purchase price and margin, by voice, in three languages', () => {
   const t = talk(['cheeni kitne mein kharidi thi']);
   assert.equal(t.state.entries.length, fresh().entries.length, 'a question saves nothing');
 });
+
+test('changing a price by voice: read back, then only new sales use it', () => {
+  const t = talk(['cheeni ka daam 48 karo', 'haan']);
+  assert.equal(t.said[0], 'नया दाम: चीनी ₹48 किलो (अभी ₹45)। सही है?');
+  assert.equal(t.said[1], 'दाम बदल दिया। चीनी अब ₹48 किलो।');
+  const sugar = t.state.items.find((i) => i.key === 'cheeni');
+  assert.equal(sugar.price, 4800);
+  const oldSale = t.state.entries.find((e) => e.type === 'sale' && e.lines.some((l) => l.itemId === sugar.id));
+  assert.equal(oldSale.lines.find((l) => l.itemId === sugar.id).unitPrice, 4500, 'past sales keep their price');
+  assert.equal(talk(['cheeni ka daam 48 karo']).state.items.find((i) => i.key === 'cheeni').price, 4500, 'nothing changes before haan');
+  assert.equal(talk(['Set the price of sugar to 48', 'yes'], fresh(), 'en').said[1], 'Price changed. Sugar is now ₹48 per kg.');
+});
+
+test('a shelf count is saved as an adjustment entry, never an edit', () => {
+  const t = talk(['cheeni 30 kilo bachi hai', 'haan']);
+  assert.equal(t.said[0], 'गिनती: चीनी 30 किलो। ऐप में 40 किलो था, 10 किलो कम लिखूँगा। सही है?');
+  assert.equal(stock(t.state, 'cheeni'), 30);
+  const adj = t.state.entries.at(-1);
+  assert.deepEqual([adj.type, adj.q / Q, adj.counted / Q, adj.before / Q], ['stock_adjust', -10, 30, 40]);
+  assert.equal(talk(['साखर 30 किलो शिल्लक आहे', 'हो'], fresh(), 'mr').said[0], 'मोजणी: साखर 30 किलो. ॲपमध्ये 40 किलो होते, 10 किलो कमी लिहितो. बरोबर आहे का?');
+  assert.equal(stock(talk(['30 kg sugar left', 'yes'], fresh(), 'en').state, 'cheeni'), 30);
+  assert.equal(talk(['cheeni 40 kilo bachi hai']).said[0], 'चीनी: ऐप में भी 40 किलो ही है। कुछ बदलना नहीं है।');
+  assert.equal(talk(['cheeni kitni bachi hai']).said[0], 'स्टॉक में चीनी 40 किलो है।', 'the question still works');
+});

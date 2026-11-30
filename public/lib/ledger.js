@@ -53,6 +53,14 @@ export function addCustomer(state, { name, area = '', phone = '', nameLocal = ''
   return { state: { ...next, customers: [...next.customers, customer] }, id };
 }
 
+// A new selling price from now on. Past sales keep the price they were sold at: every sale
+// line stores its own unitPrice, so history does not change.
+export function setItemPrice(state, itemId, price) {
+  if (!findItem(state, itemId)) throw new LedgerError('unknown_item', itemId);
+  if (!Number.isInteger(price) || price <= 0) throw new LedgerError('bad_price', price);
+  return { state: { ...state, items: state.items.map((i) => (i.id === itemId ? { ...i, price } : i)) } };
+}
+
 // ---------- quotes: turn what was said into a priced draft, store nothing ----------
 
 export const lineAmount = (q, unitPrice) => Math.round((q * unitPrice) / Q);
@@ -102,6 +110,15 @@ export function quoteStockIn(state, { lines = [], cost = null }) {
   });
   if (cost != null && (!Number.isInteger(cost) || cost < 0)) throw new LedgerError('bad_cost', cost);
   return { type: 'stock_in', lines: clean, cost };
+}
+
+// A shelf count: "gehu 30 kilo bacha hai". Stock is never overwritten: the difference from
+// what the entries add up to is saved as an adjustment, so every correction stays visible.
+export function quoteStockCount(state, { itemId, counted }) {
+  if (!findItem(state, itemId)) throw new LedgerError('unknown_item', itemId);
+  if (!Number.isInteger(counted) || counted < 0) throw new LedgerError('bad_quantity', counted);
+  const before = stockLevels(state).get(itemId) || 0;
+  return { type: 'stock_adjust', itemId, q: counted - before, counted, before };
 }
 
 // ---------- writing: append only ----------
@@ -165,6 +182,7 @@ export function stockLevels(state) {
   for (const e of activeEntries(state)) {
     if (e.type === 'opening_stock') add(e.itemId, e.q);
     else if (e.type === 'stock_in') e.lines.forEach((l) => add(l.itemId, l.q));
+    else if (e.type === 'stock_adjust') add(e.itemId, e.q);
     else if (e.type === 'sale') e.lines.forEach((l) => add(l.itemId, -l.q));
   }
   return map;

@@ -170,8 +170,10 @@ function lineSummary(lines) {
 function entryHtml({ entry: e, reversed }) {
   const s = app.state;
   const u = t();
-  const who = e.customerId ? personName(L.findCustomer(s, e.customerId), app.lang) : e.type === 'stock_in' ? u.stockIn : e.type === 'sale' ? u.cash : '';
-  const what = e.lines ? lineSummary(e.lines) : '';
+  const who = e.customerId ? personName(L.findCustomer(s, e.customerId), app.lang)
+    : e.type === 'stock_in' ? u.stockIn : e.type === 'stock_adjust' ? u.stockCountEntry : e.type === 'sale' ? u.cash : '';
+  const counted = e.type === 'stock_adjust' ? L.findItem(s, e.itemId) : null;
+  const what = e.lines ? lineSummary(e.lines) : counted ? `${itemName(counted, app.lang)} ${qty(e.counted, counted.unit, app.lang)}` : '';
   let badges = '';
   if (e.type === 'sale') {
     badges += `<span class="badge">${u.total} ${rupee(e.total)}</span>`;
@@ -181,6 +183,8 @@ function entryHtml({ entry: e, reversed }) {
     badges += `<span class="badge green">${u.payment} ${rupee(e.amount)}</span>`;
   } else if (e.type === 'stock_in' && e.cost) {
     badges += `<span class="badge">${u.cost} ${rupee(e.cost)}</span>`;
+  } else if (counted) {
+    badges += `<span class="badge${e.q < 0 ? ' red' : ''}">${e.q < 0 ? '−' : '+'}${qty(Math.abs(e.q), counted.unit, app.lang)}</span>`;
   }
   if (reversed) badges += `<span class="badge">${u.reversed}</span>`;
   if (e.replaces) badges += `<span class="badge">${u.replaced}</span>`;
@@ -260,7 +264,13 @@ function stockView() {
       <div><div class="name">${esc(itemName(it, app.lang))}</div>
       <div class="sub">${u.price} ${rupee(it.price)}/${unit}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div>${bought}</div>
       <div class="left">${qty(q, it.unit, app.lang)}</div>
-    </div>`;
+      <button type="button" class="edit-btn" data-edit-item="${it.id}" aria-label="${esc(u.edit)}" title="${esc(u.edit)}">✎</button>
+    </div>${app.editItem === it.id ? `
+    <form class="add-item edit-item" id="editItem" data-item="${it.id}" autocomplete="off">
+      <label>${u.price} ₹/${unit}<input name="price" type="number" inputmode="decimal" min="0.01" step="any" required value="${it.price / 100}"></label>
+      <label>${u.count} (${unit})<input name="count" type="number" inputmode="decimal" min="0" step="any" required value="${q / L.Q}"></label>
+      <button type="submit">${u.saveShort}</button>
+    </form>` : ''}`;
   }).join('');
   const byName = [...s.items].sort((a, b) => itemName(a, app.lang).localeCompare(itemName(b, app.lang)));
   const pre = app.prefill || {};
@@ -664,6 +674,40 @@ function addCustomerFromForm(form) {
   render();
 }
 
+// ✎ on the Stock tab: a new price and/or a shelf count, saved when Save is tapped.
+// The count is saved as an adjustment entry (never an edit), like a spoken count.
+async function editItemFromForm(form) {
+  const item = L.findItem(app.state, form.dataset.item);
+  if (!item) return;
+  const price = Math.round(parseFloat(form.elements.price.value) * 100);
+  const counted = Math.round(parseFloat(form.elements.count.value) * L.Q);
+  const R = replies(app.lang);
+  const said = [];
+  let state = app.state;
+  if (price > 0 && price !== item.price) {
+    state = L.setItemPrice(state, item.id, price).state;
+    said.push(R.priceSaved(itemName(item, app.lang), money(price), UNIT_LABEL[item.unit][app.lang]));
+  }
+  if (counted >= 0) {
+    const draft = L.quoteStockCount(state, { itemId: item.id, counted });
+    if (draft.q !== 0) {
+      state = L.record(state, draft, { now: new Date(), heard: '' }).state;
+      said.push(t().countSaved);
+    }
+  }
+  app.editItem = null;
+  if (!said.length) {
+    renderView();
+    return;
+  }
+  app.state = state;
+  app.heard = '';
+  app.reply = said.join(' ');
+  if (!persist()) app.reply = notSavedText();
+  render();
+  await sayAloud(app.reply, app.lang);
+}
+
 // "+ Stock arrived" on the Stock tab: opens the same read-back card as saying
 // "bees kilo cheeni aayi", so nothing is saved until Save.
 async function stockInFromForm(form) {
@@ -717,7 +761,7 @@ function addItem(form) {
 document.addEventListener('click', (event) => {
   const el = event.target.closest('button, a');
   if (!el) return;
-  const { tab, go, lang, customer, example, action } = el.dataset;
+  const { tab, go, lang, customer, example, action, editItem } = el.dataset;
   if (tab || go) {
     app.view = tab || go;
     app.prefill = null;
@@ -730,6 +774,9 @@ document.addEventListener('click', (event) => {
     if (lang !== 'auto') app.lang = lang;
     remember('bolkhata.lang', app.lang);
     render();
+  } else if (editItem) {
+    app.editItem = app.editItem === editItem ? null : editItem;
+    renderView();
   } else if (customer) {
     app.openCustomer = app.openCustomer === customer ? null : customer;
     renderView();
@@ -781,7 +828,7 @@ $('sheet').addEventListener('input', (event) => {
 });
 
 document.addEventListener('submit', (event) => {
-  const forms = { addItem, addCustomer: addCustomerFromForm, stockIn: stockInFromForm };
+  const forms = { addItem, addCustomer: addCustomerFromForm, stockIn: stockInFromForm, editItem: editItemFromForm };
   const handle = forms[event.target.id];
   if (handle) {
     event.preventDefault();

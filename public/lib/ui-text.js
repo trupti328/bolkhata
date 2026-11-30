@@ -30,6 +30,7 @@ export const UI = {
     reversed: 'हटाई गई', replaced: 'सुधारी गई', sale: 'बिक्री', payment: 'जमा', stockIn: 'माल आया', cash: 'नकद ग्राहक',
     addCustomer: '＋ नया ग्राहक', customerName: 'ग्राहक का नाम', areaOptional: 'इलाका (ज़रूरी नहीं)', phoneOptional: 'मोबाइल नंबर (ज़रूरी नहीं)',
     stockArrived: '＋ माल आया', next: 'आगे', buy: 'खरीद', margin: 'मुनाफ़ा', loss: 'घाटा',
+    edit: 'दाम या गिनती बदलें', count: 'गिनती', saveShort: 'सेव करें', stockCountEntry: 'गिनती से सुधार', countSaved: 'गिनती लिख दी।',
     version: 'ऐप अपडेट', localCopy: 'इस कंप्यूटर की कॉपी', updateReady: 'नया वर्ज़न आया है। खोलने के लिए यहाँ छुएँ',
     cashIn: 'नकद आए', newUdhaar: 'नया उधार', entriesToday: 'आज की एंट्री', saleCount: 'बिक्री', paymentCount: 'जमा',
     errors: {
@@ -79,6 +80,7 @@ export const UI = {
     reversed: 'काढली', replaced: 'दुरुस्त केली', sale: 'विक्री', payment: 'जमा', stockIn: 'माल आला', cash: 'रोख ग्राहक',
     addCustomer: '＋ नवीन ग्राहक', customerName: 'ग्राहकाचे नाव', areaOptional: 'परिसर (ऐच्छिक)', phoneOptional: 'मोबाईल नंबर (ऐच्छिक)',
     stockArrived: '＋ माल आला', next: 'पुढे', buy: 'खरेदी', margin: 'नफा', loss: 'तोटा',
+    edit: 'किंमत किंवा मोजणी बदला', count: 'मोजणी', saveShort: 'जतन करा', stockCountEntry: 'मोजणीने दुरुस्ती', countSaved: 'मोजणी लिहिली.',
     version: 'ॲप अपडेट', localCopy: 'या संगणकावरची प्रत', updateReady: 'नवीन आवृत्ती आली आहे. उघडण्यासाठी इथे टॅप करा',
     cashIn: 'रोख आले', newUdhaar: 'नवीन उधारी', entriesToday: 'आजच्या नोंदी', saleCount: 'विक्री', paymentCount: 'जमा',
     errors: {
@@ -128,6 +130,7 @@ export const UI = {
     reversed: 'Removed', replaced: 'Corrected', sale: 'Sale', payment: 'Payment', stockIn: 'Stock in', cash: 'Cash customer',
     addCustomer: '＋ New customer', customerName: "Customer's name", areaOptional: 'Area (optional)', phoneOptional: 'Mobile number (optional)',
     stockArrived: '＋ Stock arrived', next: 'Next', buy: 'Bought at', margin: 'margin', loss: 'loss',
+    edit: 'Change price or count', count: 'Count', saveShort: 'Save', stockCountEntry: 'Stock count', countSaved: 'Count saved.',
     version: 'App updated', localCopy: 'local copy', updateReady: 'A new version is ready. Tap here to load it',
     cashIn: 'Cash in', newUdhaar: 'New udhaar', entriesToday: "Today's entries", saleCount: 'sales', paymentCount: 'payments',
     errors: {

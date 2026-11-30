@@ -58,6 +58,8 @@ function start(state, heard, now, lang, p) {
     case 'sale':
     case 'payment':
     case 'stock_in':
+    case 'set_price':
+    case 'stock_count':
     case 'ask_balance':
       return advance(state, base, 0, now);
     case 'correct_last':
@@ -208,6 +210,8 @@ function advance(state, req, questions, now) {
     }
     const noQty = req.lines.findIndex((l) => l.q == null);
     if (noQty >= 0) return ask('quantity', askQuantity(R, itemOf(state, req.lines[noQty].itemId), req.lang), { lineIndex: noQty });
+  } else if (req.intent === 'set_price') {
+    if (req.amount == null) return ask('amount', R.askNewPrice);
   }
 
   let built;
@@ -217,6 +221,11 @@ function advance(state, req, questions, now) {
     if (err.code === 'paid_more_than_total') return ask('paid', R.paidTooMuch(money(err.detail.paid), money(err.detail.total)));
     if (err.code === 'udhaar_needs_customer') return ask('customer', R.askUdhaarName);
     throw err;
+  }
+  // A shelf count that matches the app: nothing to save.
+  if (built.draft.type === 'stock_adjust' && built.draft.q === 0) {
+    const item = itemOf(state, built.draft.itemId);
+    return result(state, null, R.stockSame(itemName(item, req.lang), qty(built.draft.counted, item.unit, req.lang)), { show: { view: 'stock' } });
   }
   const body = readBack(built.state, req, built.draft);
   return result(state, { kind: 'confirm', req, draft: built.draft, questions: 0 }, `${req.correctionOf ? R.correction(body) : body} ${R.confirm}`);
@@ -248,6 +257,13 @@ export function buildDraft(state, req) {
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount }) };
   if (req.intent === 'stock_in') return { state: s, draft: L.quoteStockIn(s, { lines: reqLines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost }) };
+  if (req.intent === 'set_price') {
+    const item = itemOf(s, reqLines[0]?.itemId);
+    if (!item) throw new L.LedgerError('unknown_item');
+    if (!Number.isInteger(req.amount) || req.amount <= 0) throw new L.LedgerError('bad_price', req.amount);
+    return { state: s, draft: { type: 'set_price', itemId: item.id, price: req.amount, before: item.price } };
+  }
+  if (req.intent === 'stock_count') return { state: s, draft: L.quoteStockCount(s, { itemId: reqLines[0].itemId, counted: reqLines[0].q }) };
   throw new L.LedgerError('cannot_build', req.intent);
 }
 
@@ -283,6 +299,15 @@ function readBackBody(s, req, draft) {
       name: nameOf(s, draft.customerId, req.lang), amount: money(draft.amount), after: money(owed - draft.amount),
       owed: money(Math.max(owed, 0)), advance: draft.advance ? money(draft.advance) : '',
     });
+  }
+  if (draft.type === 'set_price') {
+    const item = itemOf(s, draft.itemId);
+    return R.newPrice(itemName(item, req.lang), money(draft.price), money(draft.before), UNIT_LABEL[item.unit][req.lang]);
+  }
+  if (draft.type === 'stock_adjust') {
+    const item = itemOf(s, draft.itemId);
+    const q = (v) => qty(v, item.unit, req.lang);
+    return R.stockCount(itemName(item, req.lang), q(draft.counted), q(draft.before), q(Math.abs(draft.q)), draft.q > 0);
   }
   return R.stock({ lines: lineText(s, draft.lines, req.lang), cost: draft.cost ? money(draft.cost) : '' });
 }
@@ -431,6 +456,7 @@ export function applyDetails(state, req, text) {
     if (req.intent === 'sale') next = amount === 0 ? { ...next, paidMode: 'none', paid: 0 } : { ...next, paidMode: 'amount', paid: amount };
     else if (req.intent === 'payment') next.amount = amount;
     else if (req.intent === 'stock_in') next.cost = amount;
+    else if (req.intent === 'set_price') next.amount = amount;
   }
   return { req: next };
 }
@@ -477,6 +503,11 @@ export function commit(state, pending, now = new Date()) {
     return result(res.state, null, R.removed, { saved: res.entry });
   }
   const built = buildDraft(state, req); // priced again against the shop as it is now
+  if (built.draft.type === 'set_price') {
+    const next = L.setItemPrice(built.state, built.draft.itemId, built.draft.price).state;
+    const item = itemOf(next, built.draft.itemId);
+    return result(next, null, R.priceSaved(itemName(item, req.lang), money(built.draft.price), UNIT_LABEL[item.unit][req.lang]), { saved: built.draft });
+  }
   const res = req.correctionOf
     ? L.correct(built.state, req.correctionOf, built.draft, { now, heard: req.heard })
     : L.record(built.state, built.draft, { now, heard: req.heard });
