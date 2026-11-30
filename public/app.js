@@ -13,6 +13,7 @@ import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
 import { MODES, LANGS, startLang, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
+import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
 
 const STORE = 'bolkhata.v1';
@@ -257,21 +258,26 @@ function stockView() {
       <div class="left">${qty(q, it.unit, app.lang)}</div>
     </div>`;
   }).join('');
-  const units = L.UNITS.map((x) => `<option value="${x}">${UNIT_LABEL[x][app.lang]}</option>`).join('');
   const byName = [...s.items].sort((a, b) => itemName(a, app.lang).localeCompare(itemName(b, app.lang)));
-  const choose = byName.map((it) => `<option value="${it.id}">${esc(itemName(it, app.lang))} (${UNIT_LABEL[it.unit][app.lang]})</option>`).join('');
+  const pre = app.prefill || {};
+  const choose = byName.map((it) => `<option value="${it.id}"${it.id === pre.itemId ? ' selected' : ''}>${esc(itemName(it, app.lang))} (${UNIT_LABEL[it.unit][app.lang]})</option>`).join('');
+  // A heard or typed name we know: show it in the screen's language, with its usual unit.
+  const known = pre.name ? findCommonItem(pre.name) : null;
+  const newName = known ? itemName(known, app.lang) : pre.name || '';
+  const unitOptions = L.UNITS.map((x) => `<option value="${x}"${known && known.unit === x ? ' selected' : ''}>${UNIT_LABEL[x][app.lang]}</option>`).join('');
+  const qValue = pre.q ? String(pre.q / L.Q) : '';
   return `<h2>${u.tabs.stock}</h2>
-    <details class="add-box"><summary>${u.stockArrived}</summary>
+    <details class="add-box"${pre.itemId ? ' open' : ''}><summary>${u.stockArrived}</summary>
     <form class="add-item" id="stockIn" autocomplete="off">
       <select name="stockItem" required aria-label="${u.item}"><option value="">${u.chooseItem}</option>${choose}</select>
-      <input name="q" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="${esc(u.quantity)}" aria-label="${esc(u.quantity)}">
+      <input name="q" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="${esc(u.quantity)}" aria-label="${esc(u.quantity)}" value="${esc(qValue)}">
       <input name="cost" type="number" inputmode="decimal" min="0" step="any" placeholder="₹" aria-label="${esc(u.cost)}">
       <button type="submit">${u.next}</button>
     </form></details>
-    <details class="add-box"><summary>＋ ${u.addItem}</summary>
+    <details class="add-box"${pre.name ? ' open' : ''}><summary>＋ ${u.addItem}</summary>
     <form class="add-item" id="addItem" autocomplete="off">
-      <input name="name" required placeholder="${u.itemName}" aria-label="${u.itemName}">
-      <select name="unit" aria-label="${u.unit}">${units}</select>
+      <input name="name" required placeholder="${u.itemName}" aria-label="${u.itemName}" value="${esc(newName)}">
+      <select name="unit" aria-label="${u.unit}">${unitOptions}</select>
       <input name="price" type="number" inputmode="decimal" min="0.5" step="0.5" required placeholder="₹" aria-label="${u.price}">
       <button type="submit">${u.add}</button>
     </form></details>
@@ -498,6 +504,10 @@ function applyOutcome(out, { follow = true } = {}) {
   app.reply = out.say;
   app.showExamples = Boolean(out.notUnderstood);
   if (out.notUnderstood && !app.pending) app.view = 'home';
+  if (out.unknownItem) {
+    app.view = 'stock';
+    app.prefill = { name: out.unknownItem.spoken, q: out.unknownItem.intent === 'stock_in' ? out.unknownItem.q : null };
+  }
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
   if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
   if (out.show && !out.saved) {
@@ -658,6 +668,7 @@ async function stockInFromForm(form) {
   const q = parseFloat(form.elements.q.value);
   const cost = parseFloat(form.elements.cost.value);
   if (!itemId || !(q > 0)) return;
+  app.prefill = null;
   const req = {
     intent: 'stock_in', customer: null, lines: [{ itemId, spoken: '', q: Math.round(q * L.Q), amount: null }],
     paidMode: null, paid: null, amount: null, cost: cost >= 0 ? Math.round(cost * 100) : null, heard: '', lang: app.lang,
@@ -666,22 +677,35 @@ async function stockInFromForm(form) {
   await sayAloud(reply, app.lang);
 }
 
+// "+ New item". A common item ("wheat", "gehu", "गहू") gets all its names in the three
+// languages, so it is understood however it is said later. An item that is already in the
+// list is not added twice. Afterwards "+ stock arrived" opens with the item chosen, and
+// with the quantity that was said, if the item came up while saying a stock entry.
 function addItem(form) {
-  const name = form.elements.name.value.trim();
+  const name = form.elements.name.value.trim().replace(/\s+/g, ' ');
   const price = parseFloat(form.elements.price.value);
   if (!name || !(price > 0)) return;
   const latin = transliterate(name).toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
-  const { state } = L.addItem(app.state, {
-    key: latin.replace(/\s+/g, '_') || `item_${Date.now()}`,
-    names: { hi: name, mr: name, en: name, roman: latin || name },
-    aliases: latin ? [latin] : [],
-    unit: form.elements.unit.value,
-    price: Math.round(price * 100),
-    reorderAt: 0,
-  });
-  app.state = state;
-  persist();
+  const known = findCommonItem(name);
+  const sameAs = (it) => (known && it.key === known.key) || [it.names?.hi, it.names?.mr, it.names?.en, it.names?.roman, ...(it.aliases || [])]
+    .some((w) => w && (w === name || w.toLowerCase() === latin));
+  let id = app.state.items.find(sameAs)?.id;
+  if (!id) {
+    const added = L.addItem(app.state, {
+      key: known ? known.key : latin.replace(/\s+/g, '_') || `item_${Date.now()}`,
+      names: known ? { ...known.names } : { hi: name, mr: name, en: name, roman: latin || name },
+      aliases: [...new Set([...(known ? known.aliases : []), ...(latin ? [latin] : [])])],
+      unit: form.elements.unit.value,
+      price: Math.round(price * 100),
+      reorderAt: 0,
+    });
+    app.state = added.state;
+    id = added.id;
+    persist();
+  }
+  app.prefill = { itemId: id, q: app.prefill?.q ?? null };
   render();
+  $('stockIn')?.elements.q.focus();
 }
 
 // ---------- events ----------
@@ -692,6 +716,7 @@ document.addEventListener('click', (event) => {
   const { tab, go, lang, customer, example, action } = el.dataset;
   if (tab || go) {
     app.view = tab || go;
+    app.prefill = null;
     render();
     $('view').scrollTop = 0;
   } else if (lang) {

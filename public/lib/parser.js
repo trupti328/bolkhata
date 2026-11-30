@@ -527,15 +527,20 @@ export function parseUtterance(text, state) {
     if (name) result.customer = { status: 'new', ...name };
   }
 
-  // 3. Stock arriving: "bees kilo cheeni aayi, 800 rupaye ki".
-  if (hasItems && has(STOCK_IN) && !result.customer) {
+  // 3. Stock arriving: "bees kilo cheeni aayi, 800 rupaye ki". Also for an item that is not
+  // in the list yet ("50 kilo wheat aaya"): it stays a stock entry, so the quantity is kept
+  // while the shopkeeper adds the new item.
+  if ((hasItems || hasQuantity) && has(STOCK_IN) && !result.customer) {
     const consumed = new Set();
-    result.intent = 'stock_in';
-    result.lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
-    const money = readMoney(tokens, tags, consumed);
-    result.cost = money.length ? money[money.length - 1].paise : null;
-    if (result.lines.some((l) => l.q === null)) result.missing.push('quantity');
-    return result;
+    const lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
+    if (hasItems || lines.some((l) => !l.itemId && l.spoken)) {
+      result.intent = 'stock_in';
+      result.lines = lines;
+      const money = readMoney(tokens, tags, consumed);
+      result.cost = money.length ? money[money.length - 1].paise : null;
+      if (result.lines.some((l) => l.q === null)) result.missing.push('quantity');
+      return result;
+    }
   }
 
   // 4. A sale (items mentioned) or a quantity with no item ("ek kilo").

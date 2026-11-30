@@ -277,6 +277,7 @@ test('remove the last entry: "pichla wala cancel karo" then haan', () => {
 test('an unknown item is named, never guessed', () => {
   const t = talk(['Ramesh Gupta ne do kilo kaju liya']);
   assert.match(t.said[0], /"kaju" सामान की सूची में नहीं है/);
+  assert.deepEqual(t.last.unknownItem, { spoken: 'kaju', q: 2000, unit: 'kg', intent: 'sale' }, 'what the screen needs to pre-fill');
   assert.equal(t.pending, null);
 });
 

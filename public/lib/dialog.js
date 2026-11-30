@@ -13,6 +13,7 @@ import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuant
 import { tokenize, phoneticKey } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL } from './format.js';
+import { findCommonItem } from './catalog.js';
 
 // "चीनी कितने किलो?": the unit carries the grammar, so no item needs a gender.
 const askQuantity = (R, item, lang) => R.askQuantity(itemName(item, lang), UNIT_LABEL[item?.unit]?.[lang]);
@@ -125,6 +126,13 @@ function stats(state, now) {
 
 // ---------- move an entry forward: ask the next missing thing, or read it back ----------
 
+// "gahoo" heard for गहू: name a common item properly in the reply.
+const heardItem = (spoken, lang) => findCommonItem(spoken)?.names[lang] || spoken;
+
+// An item that is not in the list yet: what was heard and how much, so the screen can
+// open "+ new item" with the name filled in, then "+ stock arrived" with the quantity.
+const unknownLine = (req, i) => ({ spoken: req.lines[i].spoken, q: req.lines[i].q, unit: req.lines[i].unit || null, intent: req.intent });
+
 function advance(state, req, questions, now) {
   const R = replies(req.lang);
   const ask = (slot, question, extra = {}) => {
@@ -146,7 +154,7 @@ function advance(state, req, questions, now) {
   if (req.intent === 'sale') {
     const orphan = req.lines.findIndex((l) => !l.itemId);
     if (orphan >= 0) {
-      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(req.lines[orphan].spoken), { unknownItem: true });
+      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(heardItem(req.lines[orphan].spoken, req.lang)), { unknownItem: unknownLine(req, orphan) });
       return ask('item', R.askItem, { lineIndex: orphan });
     }
     const noQty = req.lines.findIndex((l) => l.q == null && l.amount == null);
@@ -164,7 +172,7 @@ function advance(state, req, questions, now) {
     if (!req.lines.length) return ask('stock_lines', R.askStockLines);
     const orphan = req.lines.findIndex((l) => !l.itemId);
     if (orphan >= 0) {
-      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(req.lines[orphan].spoken), { unknownItem: true });
+      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(heardItem(req.lines[orphan].spoken, req.lang)), { unknownItem: unknownLine(req, orphan) });
       return ask('item', R.askItem, { lineIndex: orphan });
     }
     const noQty = req.lines.findIndex((l) => l.q == null);
