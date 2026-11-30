@@ -24,6 +24,7 @@ const FILES = [
   './app.js',
   './voice.js',
   './version.js',
+  './lib/catalog.js',
   './lib/dialog.js',
   './lib/format.js',
   './lib/lang.js',
