@@ -22,7 +22,7 @@ test('every file the service worker saves exists', () => {
 test('every app file is saved for offline use', () => {
   const files = readdirSync(PUBLIC, { recursive: true })
     .map((f) => String(f).replaceAll('\\', '/'))
-    .filter((f) => /\.(html|css|js|svg)$/.test(f) && f !== 'sw.js');
+    .filter((f) => /\.(html|css|js|svg|png|webmanifest)$/.test(f) && f !== 'sw.js');
   for (const f of files) assert.ok(listed.includes(`./${f}`), `public/${f} is missing from FILES in sw.js`);
 });
 

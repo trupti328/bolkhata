@@ -7,6 +7,13 @@
   <meta name="description" content="BolKhata: a voice-first udhaar and sales ledger for kirana shops, in Hindi, Marathi and English.">
   <title>BolKhata · बोलखाता</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <!-- Installable: Android reads the manifest; iPhone reads the apple-* tags. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BolKhata">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,6 +33,7 @@
         <button type="button" data-lang="mr">मरा</button>
         <button type="button" data-lang="en">EN</button>
       </div>
+      <button type="button" class="icon-btn" id="install" hidden>📲</button>
       <button type="button" class="icon-btn" id="mute" aria-pressed="false"></button>
     </div>
   </header>

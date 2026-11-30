@@ -12,6 +12,8 @@ A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in
 
 **Try it live: https://trupti328.github.io/bolkhata/** (Chrome on Android or desktop; allow the microphone)
 
+To keep it on the phone like an app: on Android, tap **📲** in the header (or Chrome menu → *Install app*); on iPhone, open it in Safari and tap Share → *Add to Home Screen*. It then opens full screen with its own icon, and works offline once opened.
+
 Built for **India Runs on Voice 2026** (Scaler × Wispr Flow), Small business track.
 
 ## Why
@@ -93,11 +95,13 @@ public/
   index.html, styles.css, app.js   screens
   voice.js                         speech in and out (browser APIs)
   sw.js                            offline copy of the app (internet first, saved copy if offline or slow)
+  manifest.webmanifest, icons/    makes it installable on the home screen (Android and iPhone)
   lib/text.js                      Devanagari to Latin, spelling keys
   lib/parser.js                    understanding one sentence
   lib/dialog.js                    questions, read-back, corrections
   lib/ledger.js                    entries, balances, stock
   lib/seed.js                      sample shop
+  lib/storage.js                   reading the saved khata safely (never overwrites one it cannot read)
   lib/replies.js, ui-text.js       Hindi, Marathi and English text
 test/                  ledger, parser and conversation tests
 ```

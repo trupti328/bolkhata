@@ -98,6 +98,8 @@ const app = {
   openCustomer: null,
 };
 const t = () => UI[app.lang];
+// Android's "you can install this app" offer, kept for the 📲 button (see the end of this file).
+let installOffer = null;
 // A khata we could not read is protected: this session saves nothing over it.
 app.locked = loaded.problem === 'newer' || loaded.problem === 'unreadable';
 app.problem = loaded.problem;
@@ -141,6 +143,10 @@ function renderHeader() {
   auto.textContent = t().auto;
   auto.title = t().autoHint;
   $('langs').setAttribute('aria-label', t().language);
+  const install = $('install');
+  install.hidden = !installOffer;
+  install.title = t().install;
+  install.setAttribute('aria-label', t().install);
   const mute = $('mute');
   mute.textContent = app.muted ? '🔇' : '🔊';
   mute.setAttribute('aria-pressed', String(app.muted));
@@ -636,6 +642,26 @@ window.addEventListener('offline', renderHeader);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
 render();
+
+// Install button. Android Chrome says when the app can be installed; we keep that
+// offer and show our own 📲 button, because shopkeepers rarely open Chrome's menu.
+// iPhone never offers this: there it is Share -> Add to Home Screen.
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installOffer = event;
+  renderHeader();
+});
+window.addEventListener('appinstalled', () => {
+  installOffer = null;
+  renderHeader();
+});
+$('install').addEventListener('click', async () => {
+  if (!installOffer) return;
+  const offer = installOffer;
+  installOffer = null;
+  await offer.prompt();
+  renderHeader();
+});
 
 // Keep a copy of the app on the phone so it opens without internet (see sw.js).
 // Service workers need https or localhost, so on a Wi-Fi address this is skipped.
