@@ -192,7 +192,7 @@ function entryHtml({ entry: e, reversed }) {
   if (e.replaces) badges += `<span class="badge">${u.replaced}</span>`;
   const today = L.isSameDay(e.at, new Date());
   const when = today ? timeOf(e.at, app.lang) : `${dayOf(e.at, app.lang)} · ${timeOf(e.at, app.lang)}`;
-  return `<article class="entry${reversed ? ' reversed' : ''}">
+  return `<article class="entry kind-${e.type}${reversed ? ' reversed' : ''}">
     <div class="row"><span class="who">${esc(who)}</span><span class="when">${esc(when)}</span></div>
     ${what ? `<div class="what">${esc(what)}</div>` : ''}
     <div class="badges">${badges}</div>
