@@ -12,19 +12,40 @@ import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
 import { MODES, LANGS, startLang, followSpeech } from './lib/lang.js';
+import { readSaved } from './lib/storage.js';
 
 const STORE = 'bolkhata.v1';
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Open the khata saved on this phone. A khata we cannot read is never overwritten:
+//   damaged -> a copy is kept aside first, then a new khata starts;
+//   newer   -> saved by a newer BolKhata, so it is left untouched and nothing is saved.
 function loadState() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORE));
-    if (saved && saved.version === 1 && Array.isArray(saved.entries)) return addLocalNames(saved);
-  } catch { /* fall through to the sample shop */ }
+  const raw = recall(STORE);
+  const found = readSaved(raw);
+  if (found.kind === 'ok') return { state: addLocalNames(found.state), problem: null };
   const fresh = buildSampleState(new Date());
-  saveState(fresh);
-  return fresh;
+  if (found.kind === 'empty') {
+    saveState(fresh);
+    return { state: fresh, problem: null };
+  }
+  if (found.kind === 'damaged' && keepAside(raw)) {
+    saveState(fresh);
+    return { state: fresh, problem: 'keptAside' };
+  }
+  // Newer, or damaged and there was no room to copy it: touch nothing.
+  return { state: fresh, problem: found.kind === 'newer' ? 'newer' : 'unreadable' };
+}
+
+// Copy an unreadable khata to its own key, so it can still be recovered later.
+function keepAside(raw) {
+  try {
+    localStorage.setItem(`${STORE}.unreadable.${Date.now()}`, raw);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Shops saved before customers had Devanagari names: fill them in for the sample customers.
@@ -60,8 +81,9 @@ function remember(key, value) {
 const storedMode = recall('bolkhata.langMode');
 const langMode = MODES.includes(storedMode) ? storedMode : 'auto';
 const storedLang = recall('bolkhata.lang');
+const loaded = loadState();
 const app = {
-  state: loadState(),
+  state: loaded.state,
   pending: null,
   langMode,
   lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : startLang(navigator.languages || [navigator.language]),
@@ -76,13 +98,24 @@ const app = {
   openCustomer: null,
 };
 const t = () => UI[app.lang];
+// A khata we could not read is protected: this session saves nothing over it.
+app.locked = loaded.problem === 'newer' || loaded.problem === 'unreadable';
+app.problem = loaded.problem;
 // If even the first save failed (storage blocked), warn from the start.
-app.unsaved = recall(STORE) === null;
+app.unsaved = app.locked || recall(STORE) === null;
+if (loaded.problem === 'keptAside') app.notice = t().keptAside;
 
 // Save the khata and keep the warning on screen for as long as saving fails.
 function persist() {
-  app.unsaved = !saveState(app.state);
+  app.unsaved = app.locked || !saveState(app.state);
   return !app.unsaved;
+}
+
+// Why nothing was saved, in the given language.
+function notSavedText(lang = app.lang) {
+  if (app.problem === 'newer') return UI[lang].newerKhata;
+  if (app.problem === 'unreadable') return UI[lang].unreadableKhata;
+  return UI[lang].notSaved;
 }
 
 // ---------- rendering ----------
@@ -239,7 +272,7 @@ function todayView() {
 function renderView() {
   const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
   // While saving fails, a red bar stays pinned at the top of every screen.
-  const warning = app.unsaved ? `<div class="save-warning" role="alert">⚠ ${esc(t().notSaved)}</div>` : '';
+  const warning = app.unsaved ? `<div class="save-warning" role="alert">⚠ ${esc(notSavedText())}</div>` : '';
   $('view').innerHTML = warning + views[app.view]();
 }
 
@@ -387,7 +420,7 @@ function applyOutcome(out, { follow = true } = {}) {
   app.showExamples = Boolean(out.notUnderstood);
   if (out.notUnderstood && !app.pending) app.view = 'home';
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
-  if (changed && !persist() && out.saved) app.reply = UI[out.lang || app.lang].notSaved;
+  if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
   if (out.show && !out.saved) {
     app.view = out.show.view;
     if (out.show.customerId) app.openCustomer = out.show.customerId;

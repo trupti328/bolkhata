@@ -24,6 +24,9 @@ export const UI = {
     network: 'इंटरनेट नहीं है। आवाज़ पहचानने के लिए इंटरनेट चाहिए; तब तक नीचे लिखकर डालिए।',
     offline: 'ऑफ़लाइन', error: 'कुछ गड़बड़ हुई। फिर से बोलिए।',
     notSaved: 'सेव नहीं हुआ: फ़ोन में जगह नहीं है। ऐप बंद करने पर नई एंट्री मिट जाएँगी।',
+    newerKhata: 'यह खाता BolKhata के नए वर्ज़न में सेव है। इंटरनेट चालू करके ऐप फिर से खोलिए। तब तक कुछ सेव नहीं होगा।',
+    unreadableKhata: 'पुराना खाता पढ़ा नहीं जा सका, उसे बदला नहीं गया है। अभी कुछ सेव नहीं होगा।',
+    keptAside: 'पुराना खाता पढ़ा नहीं जा सका। उसकी कॉपी फ़ोन में रखी है, नया खाता शुरू किया।',
     reversed: 'हटाई गई', replaced: 'सुधारी गई', sale: 'बिक्री', payment: 'जमा', stockIn: 'माल आया', cash: 'नकद ग्राहक',
     cashIn: 'नकद आए', newUdhaar: 'नया उधार', entriesToday: 'आज की एंट्री', saleCount: 'बिक्री', paymentCount: 'जमा',
     errors: {
@@ -67,6 +70,9 @@ export const UI = {
     network: 'इंटरनेट नाही. आवाज ओळखण्यासाठी इंटरनेट लागते; तोपर्यंत खाली लिहा.',
     offline: 'ऑफलाइन', error: 'काहीतरी चुकले. पुन्हा सांगा.',
     notSaved: 'जतन झाले नाही: फोनमध्ये जागा नाही. ॲप बंद केले तर नवीन नोंदी पुसल्या जातील.',
+    newerKhata: 'हे खाते BolKhata च्या नवीन आवृत्तीत जतन आहे. इंटरनेट चालू करून ॲप पुन्हा उघडा. तोपर्यंत काहीही जतन होणार नाही.',
+    unreadableKhata: 'जुने खाते वाचता आले नाही, ते बदलले नाही. आत्ता काहीही जतन होणार नाही.',
+    keptAside: 'जुने खाते वाचता आले नाही. त्याची प्रत फोनमध्ये ठेवली आहे, नवीन खाते सुरू केले.',
     reversed: 'काढली', replaced: 'दुरुस्त केली', sale: 'विक्री', payment: 'जमा', stockIn: 'माल आला', cash: 'रोख ग्राहक',
     cashIn: 'रोख आले', newUdhaar: 'नवीन उधारी', entriesToday: 'आजच्या नोंदी', saleCount: 'विक्री', paymentCount: 'जमा',
     errors: {
@@ -110,6 +116,9 @@ export const UI = {
     network: 'No internet. Speech recognition needs it; type below until it is back.',
     offline: 'Offline', error: 'Something went wrong. Please say it again.',
     notSaved: "Not saved: the phone's storage is full. New entries will be lost when the app closes.",
+    newerKhata: 'This khata was saved by a newer BolKhata. Turn on the internet and reopen the app. Nothing is saved until then.',
+    unreadableKhata: 'The saved khata could not be read, so it was left untouched. Nothing is saved for now.',
+    keptAside: 'The saved khata could not be read. A copy is kept on the phone, and a new khata was started.',
     reversed: 'Removed', replaced: 'Corrected', sale: 'Sale', payment: 'Payment', stockIn: 'Stock in', cash: 'Cash customer',
     cashIn: 'Cash in', newUdhaar: 'New udhaar', entriesToday: "Today's entries", saleCount: 'sales', paymentCount: 'payments',
     errors: {
