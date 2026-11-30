@@ -28,12 +28,11 @@ jobs:
           node-version: 22
       - run: node --test
 
-  deploy:
+  # Upload and publish are separate jobs (GitHub's own recommended layout). In one job the
+  # publish step sometimes looked for the upload a fraction of a second too early and failed.
+  build:
     needs: test
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v6
@@ -44,5 +43,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
