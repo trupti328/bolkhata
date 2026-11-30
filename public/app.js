@@ -6,7 +6,7 @@ import * as L from './lib/ledger.js';
 import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
 import { respond, commit, refresh } from './lib/dialog.js';
 import { parseUtterance } from './lib/parser.js';
-import { transliterate } from './lib/text.js';
+import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
@@ -311,12 +311,43 @@ function customerOptions(req, allowCash) {
   const u = t();
   const selected = req.customer?.status === 'matched' ? req.customer.id : req.customer?.status === 'new' ? 'new' : '';
   let html = allowCash ? `<option value="">${u.noCustomer}</option>` : '<option value="">—</option>';
-  if (req.customer?.status === 'new') html += `<option value="new" selected>${esc((app.lang !== 'en' && req.customer.local) || req.customer.name)} (${u.newCustomerTag})</option>`;
+  if (req.customer?.status === 'new') html += `<option value="new" selected>${esc(((app.lang !== 'en' && req.customer.local) || req.customer.name || '…'))} (${u.newCustomerTag})</option>`;
   const byName = (a, b) => personName(a, app.lang).localeCompare(personName(b, app.lang));
   for (const c of [...app.state.customers].sort(byName)) {
-    html += `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${esc(personName(c, app.lang))} · ${esc(placeName(c, app.lang))}</option>`;
+    const place = placeName(c, app.lang);
+    html += `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${esc(personName(c, app.lang))}${place ? ` · ${esc(place)}` : ''}</option>`;
   }
+  html += `<option value="type">${u.typeName}</option>`;
   return html;
+}
+
+// A name typed on the card. Typed in Devanagari, it is kept as typed for Hindi and
+// Marathi screens, with Latin letters made from it for English. Typed in Latin, it is kept.
+// A name that is already in the khata picks that customer instead of making a second one.
+function typedCustomer(text) {
+  const clean = String(text || '').trim().replace(/\s+/g, ' ');
+  const latin = hasDevanagari(clean) ? tidyName(transliterate(clean)) : tidyName(clean);
+  const same = clean && app.state.customers.find((c) => c.name.toLowerCase() === latin.toLowerCase() || (c.nameLocal && c.nameLocal === clean));
+  if (same) return { status: 'matched', id: same.id };
+  return { status: 'new', name: latin, local: hasDevanagari(clean) ? clean : '' };
+}
+
+// Use what is in the name box. The card is not redrawn here: redrawing while the
+// shopkeeper taps Save could swallow the tap. Errors show on the next redraw or on Save.
+function applyTypedName(value) {
+  const req = structuredClone(app.pending.req);
+  req.customer = typedCustomer(value);
+  app.pending = refresh(app.state, { ...app.pending, req, idle: true });
+  // Save is disabled while the name is empty: switch it on as soon as a name is typed.
+  const save = document.querySelector('#sheet [data-action="save"]');
+  if (save) save.disabled = !app.pending.draft;
+  const error = document.querySelector('#sheet .card-error');
+  if (error) error.hidden = Boolean(app.pending.draft);
+  const c = app.pending.req.customer;
+  const option = document.querySelector('#cardCustomer option[value="new"]');
+  if (option && c?.status === 'new') option.textContent = `${(app.lang !== 'en' && c.local) || c.name || '…'} (${t().newCustomerTag})`;
+  // A typed name that is already a customer: show that customer in the list.
+  if (c?.status === 'matched') $('cardCustomer').value = c.id;
 }
 
 function renderSheet() {
@@ -342,7 +373,12 @@ function renderSheet() {
 
   let html = `<h3>${u.confirmTitle}</h3>${req.heard ? `<p class="heard">“${esc(req.heard)}”</p>` : ''}`;
   if (req.intent !== 'stock_in') {
-    html += `<div class="field"><label for="cardCustomer">${u.customer}</label><select id="cardCustomer" data-field="customer">${customerOptions(req, req.intent === 'sale')}</select></div>`;
+    html += `<div class="field"><label for="cardCustomer">${u.customer}</label><select id="cardCustomer" data-field="customer">${customerOptions(req, req.intent === 'sale')}</select>`;
+    if (req.customer?.status === 'new') {
+      const shown = (app.lang !== 'en' && req.customer.local) || req.customer.name || '';
+      html += `<input id="cardNewName" type="text" data-field="newName" value="${esc(shown)}" placeholder="${esc(u.namePlaceholder)}" autocomplete="off" enterkeyhint="done">`;
+    }
+    html += '</div>';
   }
   if (req.intent === 'sale' || req.intent === 'stock_in') {
     html += `<div class="lines-head">${u.item} · ${u.quantity}</div>`;
@@ -399,6 +435,15 @@ function onCardChange(event) {
   const el = event.target;
   const field = el.dataset.field;
   if (!field || !app.pending) return;
+  if (field === 'newName') {
+    applyTypedName(el.value);
+    return;
+  }
+  if (field === 'customer' && el.value === 'type') {
+    editCard((req) => { req.customer = { status: 'new', name: '', local: '' }; });
+    $('cardNewName')?.focus();
+    return;
+  }
   const i = Number(el.dataset.i);
   const num = parseFloat(el.value);
   editCard((req) => {
@@ -526,6 +571,8 @@ function stopListening() {
 
 async function onSave() {
   if (!app.pending) return;
+  const nameBox = $('cardNewName');
+  if (nameBox) applyTypedName(nameBox.value);
   const lang = app.pending.req.lang || app.lang;
   let out;
   try {
@@ -629,6 +676,10 @@ $('typeForm').addEventListener('submit', (event) => {
 });
 
 $('sheet').addEventListener('change', onCardChange);
+// The new-name box updates the card on every letter, so Save is ready the moment a name is typed.
+$('sheet').addEventListener('input', (event) => {
+  if (event.target.dataset.field === 'newName' && app.pending) applyTypedName(event.target.value);
+});
 
 document.addEventListener('submit', (event) => {
   if (event.target.id === 'addItem') {
