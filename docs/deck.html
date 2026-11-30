@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>BolKhata pitch deck</title>
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: Mukta, "Nirmala UI", sans-serif; color: #1f2a44; font-variant-numeric: tabular-nums; }
+section { width: 1280px; height: 720px; page-break-after: always; break-after: page; position: relative; overflow: hidden;
+  padding: 60px 80px 56px 130px; background: #fffdf7;
+  background-image: linear-gradient(to right, transparent 96px, #e7a19a 96px, #e7a19a 98px, transparent 98px),
+    repeating-linear-gradient(to bottom, transparent 0 47px, #e5ebf3 47px 48px); }
+section::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 30px; background: #8f1d1d; }
+h1 { font-size: 66px; line-height: 1.05; margin: 0 0 18px; font-weight: 800; color: #8f1d1d; }
+h2 { font-size: 40px; margin: 0 0 26px; font-weight: 800; color: #8f1d1d; line-height: 1.1; }
+p, li { font-size: 24px; line-height: 1.42; margin: 0 0 11px; }
+ul { margin: 0; padding-left: 26px; }
+.big { font-size: 30px; }
+.say { font-size: 25px; border-left: 5px solid #f0a202; padding: 4px 0 4px 16px; margin: 0 0 12px; }
+.reply { font-size: 23px; background: #1f2a44; color: #fff; display: inline-block; padding: 8px 16px; border-radius: 14px 14px 14px 4px; margin: 0 0 14px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+table { border-collapse: collapse; width: 100%; font-size: 20px; }
+th { text-align: left; border-bottom: 2px solid #1f2a44; padding: 6px 12px 6px 0; }
+td { border-bottom: 1px solid #e6e1d4; padding: 6px 12px 6px 0; vertical-align: top; line-height: 1.3; }
+td.n, th.n { text-align: right; }
+.fig { font-size: 64px; font-weight: 800; line-height: 1; }
+.cap { font-size: 20px; color: #5d6479; margin-top: 4px; }
+.mic { width: 116px; height: 116px; border-radius: 50%; background: #f0a202; box-shadow: 0 0 0 12px rgba(240,162,2,.22); margin: 6px 0 30px; display: grid; place-items: center; }
+.mic svg { width: 52px; height: 52px; fill: #1f2a44; stroke: #1f2a44; }
+.note { font-size: 20px; color: #5d6479; }
+</style></head><body>
+
+<section>
+  <div class="mic"><svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.5" fill="none" stroke-width="2" stroke-linecap="round"/></svg></div>
+  <h1>BolKhata (बोलखाता)</h1>
+  <p class="big">The kirana shop's udhaar, sales and stock ledger, kept by talking: Hindi, Marathi, English or a mix.</p>
+  <p>India Runs on Voice 2026, Round 2. Theme: Livelihoods and small business.</p>
+  <p>Live app: https://trupti328.github.io/bolkhata/<br>Code: https://github.com/trupti328/bolkhata</p>
+</section>
+
+<section>
+  <h2>The problem: the khata is written late, wrong, or never</h2>
+  <ul>
+    <li>A kirana owner serves a customer, then has to remember to write it in the notebook. In the rush, entries are missed or written wrong.</li>
+    <li>A missed udhaar entry is lost money. When a customer says "maine toh diye the", there is nothing to check.</li>
+    <li>Billing apps need typing in the middle of a sale, often in English menus. Owners try them and go back to the notebook.</li>
+    <li>Stock is tracked by eye, so items run out before the distributor's next visit.</li>
+    <li>At night the notebook is tallied by hand to know what was sold.</li>
+  </ul>
+  <p style="margin-top:16px"><b>How often:</b> every sale, payment and delivery, every day, at every counter.</p>
+</section>
+
+<section>
+  <h2>The solution: say it once, the app writes it</h2>
+  <p class="say">"Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho."</p>
+  <div class="reply">Ramesh Gupta ya Ramesh Yadav?</div>
+  <p class="say">"Gupta"</p>
+  <div class="reply">Cheeni 2 kilo, tel 1 packet. Kul 340, 300 mile, 40 udhaar. Sahi hai?</div>
+  <p class="say">"Haan"</p>
+  <div class="reply">Likh diya. Ramesh Gupta ka 160 rupaye baaki hai.</div>
+</section>
+
+<section>
+  <h2>Voice is the main way in, not an add-on</h2>
+  <ul>
+    <li>The shopkeeper's hands are busy and they are talking all day already. One sentence while packing costs no time.</li>
+    <li>No typing and no English: anyone at the counter who can talk can log an entry.</li>
+    <li>Every task works by voice: sales, payments, stock arrived, price changes, shelf counts, corrections and undo.</li>
+    <li>Questions by voice: "Aaj kitna becha?", "Sunita ka kitna baaki hai?", "Kya khatam ho raha hai?", "Kya mangwana hai?"</li>
+    <li>"Ramesh ko reminder bhejo" opens WhatsApp with a polite message and the exact amount due.</li>
+    <li>The screen shows and confirms what was heard, and a typed box is the fallback when voice fails.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Built so a misheard number cannot cost the shop money</h2>
+  <ul>
+    <li><b>Reads back, saves only after "haan".</b> Total, paid and udhaar are spoken back first.</li>
+    <li><b>Asks, never guesses.</b> Two customers named Ramesh means a question. A missing price or quantity means a question, one at a time.</li>
+    <li><b>All maths in our code, never in an AI model.</b> Money in paise, quantities in thousandths, so nothing drifts.</li>
+    <li><b>Nothing is edited or deleted.</b> "Pichla galat hai, teen kilo tha" adds a reversal and a new entry; balances and stock are recomputed from entries.</li>
+    <li><b>Listens only while the mic is tapped</b>, so customer conversations are not recorded.</li>
+    <li><b>Shop language:</b> paav, aadha, sawa, dedh; Hindi and Marathi numbers; cheeni = shakkar = sakhar; GPay and PhonePe mean UPI.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Who it is for, and how many</h2>
+  <div class="cols">
+    <div>
+      <div class="fig">1.3 crore</div><div class="cap">kirana stores in India (Invest India)</div><br><br>
+      <div class="fig">about 65 lakh</div><div class="cap">in Hindi and Marathi speaking regions, where we start. Our estimate from Census 2011: Hindi 43.6%, Marathi 6.9% of speakers.</div>
+    </div>
+    <div>
+      <p><b>Primary user:</b> the owner or a family member at the counter. Uses WhatsApp daily, not comfortable typing long entries.</p>
+      <p><b>Also benefits:</b> udhaar customers. Among surveyed kirana customers, 86% visit at least weekly, 30% daily, and 33% regularly buy on credit (Flourish Ventures). They get a correct balance instead of an argument over the notebook.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What works today</h2>
+  <ul>
+    <li>A web app that installs on the home screen of an Android phone from Chrome. No login. It also runs with <b>docker compose up</b> and needs no API keys.</li>
+    <li>Hindi, Marathi, English and mixed speech, in Devanagari or Roman script. The app follows the language you speak and replies in it, on screen and aloud.</li>
+    <li>Four screens: Khata (today's totals and recent entries), Customers (who owes what, WhatsApp reminder), Stock (low items, order list, purchase price and margin, expiry), Today.</li>
+    <li>Every entry keeps the sentence as it was heard, with date and time.</li>
+    <li>After the first visit it opens with no internet, and typed entries work offline. Shop data stays on the phone.</li>
+    <li>177 automated tests: ledger maths, the parser in both scripts, and whole conversations.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <table>
+    <tr><th>Step</th><th>What runs</th><th>Where</th></tr>
+    <tr><td>Hear</td><td>Browser speech recognition, hi-IN, mr-IN or en-IN</td><td>Chrome's speech service</td></tr>
+    <tr><td>Understand</td><td>Our rule-based parser: Devanagari to Latin, spoken numbers and fractions, items by every local name, customers, what the shopkeeper wants</td><td>On the phone</td></tr>
+    <tr><td>Ask or confirm</td><td>Dialog: one missing thing at a time, then a read-back</td><td>On the phone</td></tr>
+    <tr><td>Write</td><td>Ledger: price from the saved list, balances and stock recomputed from the entries</td><td>On the phone</td></tr>
+    <tr><td>Reply</td><td>Text on screen, spoken with the phone's own voice</td><td>On the phone</td></tr>
+  </table>
+  <p style="margin-top:20px">No API key, no server database, no per-use cost. An optional AI fallback for unusual sentences has a single swappable module, and it never does the maths.</p>
+</section>
+
+<section>
+  <h2>Third-party dependencies: cost and risk</h2>
+  <table>
+    <tr><th>Dependency</th><th>Cost now</th><th>Risk</th><th>Our plan</th></tr>
+    <tr><td>Chrome Web Speech API (speech to text)</td><td>Free to us</td><td>Needs internet; Chrome and Edge only; Google can change or limit it; noisy counters lower accuracy</td><td>The speech module can be swapped for Bhashini (Government of India, free) or a paid Indian speech API if accuracy stays under 90%</td></tr>
+    <tr><td>Phone's text-to-speech voices</td><td>Free, on the phone</td><td>Many phones have no Marathi voice</td><td>Falls back to the Hindi voice; text is always on screen</td></tr>
+    <tr><td>WhatsApp link (wa.me)</td><td>Free</td><td>Only opens a chat; the owner taps send</td><td>WhatsApp Business API for automatic reminders later, which is paid per message</td></tr>
+    <tr><td>GitHub Pages hosting</td><td>Free</td><td>Static files only, so no sync between phones</td><td>A small backend for sync and backup</td></tr>
+    <tr><td>Optional AI model</td><td>Not used today</td><td>Per-call cost; can invent numbers</td><td>Only for understanding, never for amounts; the app works fully without it</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Go-to-market</h2>
+  <ul>
+    <li><b>Pilot:</b> 20 kirana shops in Maharashtra for 4 weeks, where Hindi and Marathi mix at the counter. We set it up in person in about 10 minutes, on the owner's own phone.</li>
+    <li><b>Word of mouth on WhatsApp:</b> owners share the link with other owners. Each reminder a customer receives shows the shop's name and the exact balance.</li>
+    <li><b>Distributor salesmen:</b> they visit every shop weekly and benefit from the "Kya mangwana hai?" order list, so they can introduce the app.</li>
+    <li><b>Traders' associations:</b> group demos at local kirana and vyapari meetings.</li>
+    <li><b>Revenue later:</b> the core ledger stays free; paid sync across phones, cloud backup and automatic reminders.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>How we will know it worked</h2>
+  <table>
+    <tr><th>Signal in week 4 of the pilot</th><th class="n">Target</th></tr>
+    <tr><td>Shops still logging udhaar by voice on 5 or more days a week</td><td class="n">15 of 20</td></tr>
+    <tr><td>Entries that need no undo or correction</td><td class="n">90%</td></tr>
+    <tr><td>Shops that recover an overdue balance after a WhatsApp reminder</td><td class="n">10 of 20</td></tr>
+  </table>
+  <p style="margin-top:22px">With each owner's consent, the app logs every sentence, correction and undo, so we measure real use, not opinions.</p>
+  <p><b>Main risk:</b> trust broken by a misheard number, like "saath" (60) heard as "saat" (7). Read-back before saving, exact number matching, voice undo and the typed box are our answer. If accuracy falls below 90%, we fix recognition before adding features.</p>
+</section>
+
+<section>
+  <h2>Next (Round 3)</h2>
+  <ul>
+    <li>Run the 20-shop pilot and measure from the logs.</li>
+    <li>Test Bhashini and other Indian speech services against Chrome on real counter audio.</li>
+    <li>Add the AI fallback for sentences the rules miss, kept away from the amounts.</li>
+    <li>Sync between two phones in one shop, and cloud backup.</li>
+    <li>Gujarati next, then Tamil and Bengali.</li>
+  </ul>
+  <p class="big" style="margin-top:28px">Try it: https://trupti328.github.io/bolkhata/</p>
+</section>
+
+</body></html>
