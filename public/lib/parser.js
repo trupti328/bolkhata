@@ -90,6 +90,9 @@ const PURCHASE = keySet(['kharid', 'kharida', 'kharidi', 'kharide', 'kharidna', 
 // Who the stock came from: "Sharma Traders se", "शर्मा कडून" (name before), "from Sharma" (after).
 const SUPPLIER_BEFORE = keySet(['se', 'kadun', 'kadoon']);
 const SUPPLIER_AFTER = keySet(['from']);
+// Words that come before "se" without being a supplier: "pehle se" (already), "dukaan se".
+const NOT_SUPPLIER = keySet(['pehle', 'pahle', 'kab', 'jab', 'tab', 'yahan', 'yaha', 'wahan', 'vahan', 'idhar', 'udhar', 'shuru', 'baad', 'upar',
+  'neeche', 'niche', 'ghar', 'dukaan', 'dukan', 'market', 'bazaar', 'bazar', 'kahan', 'kaha', 'kisi', 'kis', 'sabse', 'usse', 'isse', 'mujhse', 'tumse', 'aapse']);
 // Expiry questions: "kya expire hone wala hai?", "cheeni ki expiry kab hai?", "एक्सपायरी".
 const EXPIRY = new Set([...['expiry', 'expire', 'expires', 'expired', 'expairi', 'ekspayri'].map(phoneticKey), ...tokenize('एक्सपायरी एक्सपायर').map((t) => t.key)]);
 // Counting the shelf: "ginti", "मोजणी", "count".
@@ -380,10 +383,11 @@ function findNewName(text, tokens, tags) {
 // "from". Only when stock is arriving ("aaya", "received"). The words are marked so they
 // are never read as a customer or an item.
 function findSupplier(text, tokens, tags) {
-  if (!tokens.some((t) => STOCK_IN.has(t.key) && !STOCK_WORDS.has(t.key))) return null;
   // Only a stock sentence (an item, a unit, or "maal" / "stock"): "Ramesh se 200 aaye" stays a payment.
+  // No arrival word is needed: "X se" with goods is a delivery (a sale says "X ne" or "X ko"),
+  // and Chrome sometimes mishears "आई" (arrived), as in "…20 किलो चीनी ए आरएस 800 रुपए की".
   if (!tags.some((t) => t && (t.type === 'item' || t.type === 'unit')) && !tokens.some((t) => STOCK_WORDS.has(t.key))) return null;
-  const nameWord = (j) => j >= 0 && j < tokens.length && !tags[j] && !isVocabulary(tokens[j], null) && tokens[j].key.length >= 2;
+  const nameWord = (j) => j >= 0 && j < tokens.length && !tags[j] && !isVocabulary(tokens[j], null) && !NOT_SUPPLIER.has(tokens[j].key) && tokens[j].key.length >= 2;
   for (let i = 0; i < tokens.length; i += 1) {
     let from = -1;
     let to = -1;
@@ -624,7 +628,7 @@ export function parseUtterance(text, state) {
   // 3. Stock arriving: "bees kilo cheeni aayi, 800 rupaye ki". Also for an item that is not
   // in the list yet ("50 kilo wheat aaya"): it stays a stock entry, so the quantity is kept
   // while the shopkeeper adds the new item.
-  if ((hasItems || hasQuantity) && has(STOCK_IN) && !result.customer) {
+  if ((hasItems || hasQuantity) && (has(STOCK_IN) || supplier) && !result.customer) {
     const consumed = new Set();
     const lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
     if (hasItems || lines.some((l) => !l.itemId && l.spoken)) {

@@ -378,3 +378,13 @@ test('an empty khata: the first stock asks the price, and the item gets all its 
   assert.equal(talk(['साखरेचा भाव काय?'], t.state, 'mr').said[0], 'साखर 45 रुपये किलो आहे.');
   assert.match(talk(['cheeni ka daam kya hai'], emptyState()).said[0], /^चीनी अभी आपकी सामान सूची में नहीं है/);
 });
+
+test('a delivery is still a delivery when Chrome mishears "आई" (arrived)', () => {
+  // The real phone transcript: "आई" came back as "ए आरएस".
+  const t = talk(['शर्मा ट्रेडर्स से 20 किलो चीनी ए आरएस 800 रुपए की', 'haan']);
+  assert.equal(t.said[0], 'माल आया: चीनी 20 किलो, 800 रुपये का, शर्मा ट्रेडर्स से। सही है?');
+  assert.equal(t.state.customers.length, fresh().customers.length, 'no customer called ट्रेडर्स');
+  assert.equal(stock(t.state, 'cheeni'), 60);
+  assert.equal(t.state.entries.at(-1).supplier, 'शर्मा ट्रेडर्स');
+  assert.match(talk(['Ramesh Gupta se 200 aaye']).said[0], /^रमेश गुप्ता ने 200 दिए/, 'money alone is still a payment');
+});
