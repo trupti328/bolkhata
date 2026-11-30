@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#8f1d1d">
+  <meta name="theme-color" content="#1e2a5a">
   <meta name="description" content="BolKhata: a voice-first udhaar and sales ledger for kirana shops, in Hindi, Marathi and English.">
   <title>BolKhata · बोलखाता</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -30,13 +30,17 @@
     </div>
     <div class="top-actions">
       <span class="offline-dot" id="offline" hidden></span>
-      <div class="langs" role="group" id="langs" aria-label="Language">
-        <button type="button" data-lang="auto">ऑटो</button>
-        <button type="button" data-lang="hi">हिं</button>
-        <button type="button" data-lang="mr">मरा</button>
-        <button type="button" data-lang="en">EN</button>
-      </div>
-      <button type="button" class="icon-btn" id="install" hidden>📲</button>
+      <label class="lang-pick">
+        <span class="sr-only" id="langLabel">भाषा</span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/></svg>
+        <select id="langs" aria-labelledby="langLabel">
+          <option value="auto">ऑटो</option>
+          <option value="hi">हिन्दी</option>
+          <option value="mr">मराठी</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <button type="button" class="icon-btn" id="install" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/></svg></button>
       <button type="button" class="icon-btn" id="mute" aria-pressed="false"></button>
     </div>
   </header>

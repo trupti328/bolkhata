@@ -133,24 +133,34 @@ function render() {
   renderTabs();
 }
 
+// One icon set: 24px grid, 1.8 stroke, round joins. Drawn here, no emoji.
+const svg = (d) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  khata: svg('<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 11h6"/>'),
+  people: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.5 3 5.2"/>'),
+  box: svg('<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>'),
+  calendar: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+  sound: svg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  edit: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+  muted: svg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5m0-5-5 5"/>'),
+};
+
 function renderHeader() {
   document.querySelector('.brand h1').textContent = t().title;
   $('tagline').textContent = t().tagline;
-  document.querySelectorAll('[data-lang]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.lang === app.langMode));
-    // In Auto, underline the language it is following right now.
-    b.classList.toggle('following', app.langMode === 'auto' && b.dataset.lang === app.lang);
-  });
-  const auto = document.querySelector('[data-lang="auto"]');
-  auto.textContent = t().auto;
-  auto.title = t().autoHint;
-  $('langs').setAttribute('aria-label', t().language);
+  const pick = $('langs');
+  pick.value = app.langMode;
+  // In Auto, the option says which language it is following right now.
+  const names = { hi: 'हिन्दी', mr: 'मराठी', en: 'English' };
+  pick.querySelector('option[value="auto"]').textContent = app.langMode === 'auto' ? `${t().auto} · ${names[app.lang]}` : t().auto;
+  pick.title = t().autoHint;
+  $('langLabel').textContent = t().language;
   const install = $('install');
   install.hidden = !installOffer;
   install.title = t().install;
   install.setAttribute('aria-label', t().install);
   const mute = $('mute');
-  mute.textContent = app.muted ? '🔇' : '🔊';
+  mute.innerHTML = app.muted ? ICON.muted : ICON.sound;
   mute.setAttribute('aria-pressed', String(app.muted));
   mute.title = app.muted ? t().unmute : t().mute;
   mute.setAttribute('aria-label', mute.title);
@@ -225,8 +235,7 @@ function homeView() {
     <div class="reset-row">
       <button type="button" class="reset" data-action="reset">${u.reset}</button>
       <button type="button" class="reset" data-action="empty">${u.empty}</button>
-    </div>
-    <p class="foot">${u.title} · India Runs on Voice 2026</p>`;
+    </div>`;
 }
 
 function customersView() {
@@ -276,7 +285,7 @@ function stockView() {
       <div><div class="name">${esc(itemName(it, app.lang))}</div>
       <div class="sub">${u.price} ${rupee(it.price)}/${unit}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div>${bought}${expiry}</div>
       <div class="left">${qty(q, it.unit, app.lang)}</div>
-      <button type="button" class="edit-btn" data-edit-item="${it.id}" aria-label="${esc(u.edit)}" title="${esc(u.edit)}">✎</button>
+      <button type="button" class="edit-btn" data-edit-item="${it.id}" aria-label="${esc(u.edit)}" title="${esc(u.edit)}">${ICON.edit}</button>
     </div>${app.editItem === it.id ? `
     <form class="add-item edit-item" id="editItem" data-item="${it.id}" autocomplete="off">
       <label>${u.price} ₹/${unit}<input name="price" type="number" inputmode="decimal" min="0.01" step="any" required value="${it.price / 100}"></label>
@@ -302,7 +311,7 @@ function stockView() {
       <label class="wide date-label">${u.expiryOptional}<input name="expiry" type="date"></label>
       <button type="submit">${u.next}</button>
     </form></details>
-    <details class="add-box"${pre.name ? ' open' : ''}><summary>＋ ${u.addItem}</summary>
+    <details class="add-box"${pre.name ? ' open' : ''}><summary>${u.addItem}</summary>
     <form class="add-item" id="addItem" autocomplete="off">
       <input name="name" required placeholder="${u.itemName}" aria-label="${u.itemName}" value="${esc(newName)}">
       <select name="unit" aria-label="${u.unit}">${unitOptions}</select>
@@ -338,14 +347,14 @@ function versionText(u) {
 function renderView() {
   const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
   // Pinned at the top of every screen: a newer version to load, and the red "not saved" bar.
-  const update = app.updateReady ? `<button type="button" class="update-bar" data-action="reload">⟳ ${esc(t().updateReady)}</button>` : '';
-  const warning = app.unsaved ? `<div class="save-warning" role="alert">⚠ ${esc(notSavedText())}</div>` : '';
+  const update = app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '';
+  const warning = app.unsaved ? `<div class="save-warning" role="alert">${esc(notSavedText())}</div>` : '';
   const bars = update + warning;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
 }
 
 function renderTabs() {
-  const icons = { home: '📒', customers: '👥', stock: '📦', today: '📅' };
+  const icons = { home: ICON.khata, customers: ICON.people, stock: ICON.box, today: ICON.calendar };
   $('tabs').innerHTML = Object.entries(t().tabs).map(([key, label]) =>
     `<button type="button" data-tab="${key}" ${app.view === key ? 'aria-current="page"' : ''}><span class="ico" aria-hidden="true">${icons[key]}</span>${label}</button>`).join('');
 }
@@ -847,6 +856,16 @@ $('mic').addEventListener('click', () => {
   startListening();
 });
 
+$('langs').addEventListener('change', (event) => {
+  const lang = event.target.value;
+  stopListening();
+  app.langMode = lang;
+  remember('bolkhata.langMode', lang);
+  if (lang !== 'auto') app.lang = lang;
+  remember('bolkhata.lang', app.lang);
+  render();
+});
+
 $('mute').addEventListener('click', () => {
   app.muted = !app.muted;
   remember('bolkhata.muted', app.muted ? '1' : '0');
@@ -930,3 +949,20 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Offline copy not set up:', err));
 }
+
+// Digits on screen follow the language: ₹१,२०० in हिन्दी and मराठी, ₹1,200 in English.
+// Display only: stored numbers, typed boxes and the sentence as heard stay unchanged.
+const DEVANAGARI_DIGITS = '०१२३४५६७८९';
+const KEEP_DIGITS = '.heard, input, textarea, .version';
+function localDigits(root) {
+  if (app.lang === 'en') return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!/[0-9]/.test(n.nodeValue) || n.parentElement?.closest(KEEP_DIGITS)) continue;
+    n.nodeValue = n.nodeValue.replace(/[0-9]/g, (d) => DEVANAGARI_DIGITS[d]);
+  }
+}
+new MutationObserver((changes) => {
+  for (const c of changes) localDigits(c.target.nodeType === 1 ? c.target : c.target.parentNode || document.body);
+}).observe(document.body, { childList: true, subtree: true, characterData: true });
+localDigits(document.body);
