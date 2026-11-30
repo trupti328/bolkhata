@@ -36,29 +36,54 @@ function addLocalNames(state) {
   return { ...state, customers };
 }
 
+// Returns false when the khata could not be written (storage full or blocked).
+// Never ignore that: an entry kept only in memory is gone when the app closes.
 function saveState(state) {
-  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage full or blocked: keep working in memory */ }
+  try {
+    localStorage.setItem(STORE, JSON.stringify(state));
+    return true;
+  } catch (err) {
+    console.warn('Khata not saved:', err);
+    return false;
+  }
+}
+
+// Small settings (language, mute). If storage is full or blocked, the app just carries on.
+function recall(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function remember(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* a setting not kept is harmless */ }
 }
 
 // Language mode: 'auto' follows the language spoken; 'hi' / 'mr' / 'en' lock it.
-const storedMode = localStorage.getItem('bolkhata.langMode');
+const storedMode = recall('bolkhata.langMode');
 const langMode = MODES.includes(storedMode) ? storedMode : 'auto';
-const storedLang = localStorage.getItem('bolkhata.lang');
+const storedLang = recall('bolkhata.lang');
 const app = {
   state: loadState(),
   pending: null,
   langMode,
   lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : startLang(navigator.languages || [navigator.language]),
-  muted: localStorage.getItem('bolkhata.muted') === '1',
+  muted: recall('bolkhata.muted') === '1',
   view: 'home',
   status: 'idle',
   heard: '',
   reply: '',
   notice: '',
+  unsaved: false, // true while the latest khata is only in memory
   listening: null,
   openCustomer: null,
 };
 const t = () => UI[app.lang];
+// If even the first save failed (storage blocked), warn from the start.
+app.unsaved = recall(STORE) === null;
+
+// Save the khata and keep the warning on screen for as long as saving fails.
+function persist() {
+  app.unsaved = !saveState(app.state);
+  return !app.unsaved;
+}
 
 // ---------- rendering ----------
 
@@ -213,7 +238,9 @@ function todayView() {
 
 function renderView() {
   const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
-  $('view').innerHTML = views[app.view]();
+  // While saving fails, a red bar stays pinned at the top of every screen.
+  const warning = app.unsaved ? `<div class="save-warning" role="alert">⚠ ${esc(t().notSaved)}</div>` : '';
+  $('view').innerHTML = warning + views[app.view]();
 }
 
 function renderTabs() {
@@ -351,7 +378,7 @@ function applyOutcome(out, { follow = true } = {}) {
   const followed = follow ? followSpeech(app.langMode, app.lang, out) : app.lang;
   if (followed !== app.lang) {
     app.lang = followed;
-    localStorage.setItem('bolkhata.lang', followed);
+    remember('bolkhata.lang', followed);
   }
   const changed = out.state !== app.state;
   app.state = out.state;
@@ -359,12 +386,14 @@ function applyOutcome(out, { follow = true } = {}) {
   app.reply = out.say;
   app.showExamples = Boolean(out.notUnderstood);
   if (out.notUnderstood && !app.pending) app.view = 'home';
-  if (changed) saveState(app.state);
+  // "लिख दिया" would be untrue if the khata could not be written: say so instead.
+  if (changed && !persist() && out.saved) app.reply = UI[out.lang || app.lang].notSaved;
   if (out.show && !out.saved) {
     app.view = out.show.view;
     if (out.show.customerId) app.openCustomer = out.show.customerId;
   }
   render();
+  return app.reply;
 }
 
 async function sayAloud(text, lang) {
@@ -403,8 +432,8 @@ async function handleUtterance(text, { voice, follow = true }) {
     console.error(err);
     out = { state: app.state, pending: null, say: t().error, lang: app.lang };
   }
-  applyOutcome(out, { follow });
-  await sayAloud(out.say, out.lang || app.lang);
+  const reply = applyOutcome(out, { follow });
+  await sayAloud(reply, out.lang || app.lang);
   // Keep the conversation going hands-free: listen for the answer by itself.
   const p = app.pending;
   if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) startListening();
@@ -468,8 +497,8 @@ async function onSave() {
     return;
   }
   stopListening();
-  applyOutcome(out);
-  await sayAloud(out.say, lang);
+  const reply = applyOutcome(out);
+  await sayAloud(reply, lang);
 }
 
 function onCancel() {
@@ -496,7 +525,7 @@ function addItem(form) {
     reorderAt: 0,
   });
   app.state = state;
-  saveState(state);
+  persist();
   render();
 }
 
@@ -513,9 +542,9 @@ document.addEventListener('click', (event) => {
   } else if (lang) {
     stopListening();
     app.langMode = lang;
-    localStorage.setItem('bolkhata.langMode', lang);
+    remember('bolkhata.langMode', lang);
     if (lang !== 'auto') app.lang = lang;
-    localStorage.setItem('bolkhata.lang', app.lang);
+    remember('bolkhata.lang', app.lang);
     render();
   } else if (customer) {
     app.openCustomer = app.openCustomer === customer ? null : customer;
@@ -529,7 +558,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'reset') {
     if (window.confirm(t().resetConfirm)) {
       app.state = buildSampleState(new Date());
-      saveState(app.state);
+      persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
       render();
     }
@@ -546,7 +575,7 @@ $('mic').addEventListener('click', () => {
 
 $('mute').addEventListener('click', () => {
   app.muted = !app.muted;
-  localStorage.setItem('bolkhata.muted', app.muted ? '1' : '0');
+  remember('bolkhata.muted', app.muted ? '1' : '0');
   if (app.muted) stopSpeaking();
   renderHeader();
 });
@@ -577,6 +606,10 @@ render();
 
 // Keep a copy of the app on the phone so it opens without internet (see sw.js).
 // Service workers need https or localhost, so on a Wi-Fi address this is skipped.
+// Ask Chrome not to clear the khata when the phone runs low on space. Chrome decides
+// quietly (no popup); if it says no, the data is kept as before.
+if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Offline copy not set up:', err));
 }
