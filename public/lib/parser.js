@@ -312,7 +312,7 @@ function isVocabulary(token, tag) {
 // The Devanagari word the shopkeeper actually said for a name we only have in
 // Latin letters ("imran" -> "इमरान", "imranne" -> "इमरान"), so a new customer added
 // in Hindi or Marathi keeps the spelling Chrome heard.
-function localFormOf(text, latin) {
+export function localFormOf(text, latin) {
   const want = phoneticKey(latin);
   const words = String(text).normalize('NFC').split(/[^ऀ-ॣ०-ॿ]+/).filter(Boolean);
   for (const w of words) {

@@ -275,10 +275,9 @@ test('remove the last entry: "pichla wala cancel karo" then haan', () => {
 });
 
 test('an unknown item is named, never guessed', () => {
-  const t = talk(['Ramesh Gupta ne do kilo kaju liya']);
-  assert.match(t.said[0], /"kaju" सामान की सूची में नहीं है/);
-  assert.deepEqual(t.last.unknownItem, { spoken: 'kaju', q: 2000, unit: 'kg', intent: 'sale' }, 'what the screen needs to pre-fill');
-  assert.equal(t.pending, null);
+  const t = talk(['Ramesh Gupta ne do kilo kaju liya, udhaar']);
+  assert.equal(t.said[0], '"kaju" नया सामान है। एक किलो का दाम कितना रखें?', 'asks the price, never guesses one');
+  assert.equal(t.state.items.some((i) => i.key === 'kaju'), false, 'nothing added yet');
 });
 
 test('noise saves nothing', () => {
@@ -301,4 +300,22 @@ test('"Add new stock" with no item asks which item and how much, then reads it b
   assert.match(talk(['naya maal aaya']).said[0], /^कौन सा माल कितना आया\?/);
   assert.match(talk(['नवीन माल आला'], fresh(), 'mr').said[0], /^कोणता माल किती आला\?/);
   assert.match(talk(['kya maal aaya?']).said[0], /^15 तरह का सामान है/, 'a question about stock is still answered');
+});
+
+test('a new item is added by voice: its price is asked, and it is saved with the entry after haan', () => {
+  const t = talk(['50 kilo gehu aaya', '32', 'haan']);
+  assert.equal(t.said[0], '"गेहूँ" नया सामान है। एक किलो का दाम कितना रखें?');
+  assert.equal(t.said[1], 'गेहूँ नया सामान है, ₹32 किलो के दाम पर सूची में जोड़ूँगा। माल आया: गेहूँ 50 किलो। सही है?');
+  const wheat = t.state.items.find((i) => i.key === 'gehu');
+  assert.deepEqual([wheat.names.mr, wheat.names.en, wheat.unit, wheat.price], ['गहू', 'Wheat', 'kg', 3200]);
+  assert.equal(stock(t.state, 'gehu'), 50);
+  assert.equal(talk(['50 kilo gehu aaya', '32']).state.items.some((i) => i.key === 'gehu'), false, 'nothing added before haan');
+
+  const sale = talk(['Ramesh Gupta ne do kilo kaju liya, udhaar', '800', 'haan']);
+  assert.match(sale.said[1], /^Kaju नया सामान है, ₹800 किलो के दाम पर सूची में जोड़ूँगा। रमेश गुप्ता: Kaju 2 किलो। कुल 1,600, पूरा उधार। सही है\?$/);
+  assert.equal(owes(sale.state, 'Ramesh Gupta'), 120 + 1600);
+
+  const marathi = talk(['पन्नास किलो गहू आला', '32', 'हो'], fresh(), 'mr');
+  assert.equal(marathi.said[0], '"गहू" नवीन माल आहे. एका किलोची किंमत किती ठेवायची?');
+  assert.equal(stock(marathi.state, 'gehu'), 50);
 });

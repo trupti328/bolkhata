@@ -9,8 +9,8 @@
 // `req` is everything known so far about the entry. Nothing is saved until "haan".
 
 import * as L from './ledger.js';
-import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone } from './parser.js';
-import { tokenize, phoneticKey } from './text.js';
+import { parseUtterance, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone, localFormOf } from './parser.js';
+import { tokenize, phoneticKey, tidyName } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL } from './format.js';
 import { findCommonItem } from './catalog.js';
@@ -129,9 +129,22 @@ function stats(state, now) {
 // "gahoo" heard for गहू: name a common item properly in the reply.
 const heardItem = (spoken, lang) => findCommonItem(spoken)?.names[lang] || spoken;
 
-// An item that is not in the list yet: what was heard and how much, so the screen can
-// open "+ new item" with the name filled in, then "+ stock arrived" with the quantity.
-const unknownLine = (req, i) => ({ spoken: req.lines[i].spoken, q: req.lines[i].q, unit: req.lines[i].unit || null, intent: req.intent });
+// An item that is not in the list yet: ask its price, then add it with the entry (after
+// "haan"), with all its names if it is a common item. g and ml become kg and litre.
+const newItemUnit = (line) => findCommonItem(line.spoken)?.unit || { g: 'kg', ml: 'litre', dozen: 'piece' }[line.unit] || line.unit || 'piece';
+const isOrphan = (l) => !l.itemId && !l.newItem;
+
+function newItemLine(req, i, price) {
+  const line = req.lines[i];
+  const known = findCommonItem(line.spoken);
+  const unit = newItemUnit(line);
+  const local = localFormOf(req.heard || '', line.spoken);
+  const newItem = known
+    ? { key: known.key, names: { ...known.names }, aliases: [...new Set([...known.aliases, line.spoken])], unit, price }
+    : { key: line.spoken.replace(/\s+/g, '_'), names: { hi: local || tidyName(line.spoken), mr: local || tidyName(line.spoken), en: tidyName(line.spoken), roman: line.spoken }, aliases: [line.spoken], unit, price };
+  const q = line.q == null ? null : toQuantity(line.q / L.Q, line.unit, { unit });
+  return { newItem, q, amount: line.q == null ? line.amount : null };
+}
 
 function advance(state, req, questions, now) {
   const R = replies(req.lang);
@@ -152,9 +165,12 @@ function advance(state, req, questions, now) {
   }
 
   if (req.intent === 'sale') {
-    const orphan = req.lines.findIndex((l) => !l.itemId);
+    const orphan = req.lines.findIndex(isOrphan);
     if (orphan >= 0) {
-      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(heardItem(req.lines[orphan].spoken, req.lang)), { unknownItem: unknownLine(req, orphan) });
+      if (req.lines[orphan].spoken) {
+        const unit = UNIT_LABEL[newItemUnit(req.lines[orphan])][req.lang];
+        return ask('new_item_price', R.askNewItemPrice(heardItem(req.lines[orphan].spoken, req.lang), unit), { lineIndex: orphan });
+      }
       return ask('item', R.askItem, { lineIndex: orphan });
     }
     const noQty = req.lines.findIndex((l) => l.q == null && l.amount == null);
@@ -170,9 +186,12 @@ function advance(state, req, questions, now) {
     if (req.amount == null) return ask('amount', R.askAmount);
   } else if (req.intent === 'stock_in') {
     if (!req.lines.length) return ask('stock_lines', R.askStockLines);
-    const orphan = req.lines.findIndex((l) => !l.itemId);
+    const orphan = req.lines.findIndex(isOrphan);
     if (orphan >= 0) {
-      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(heardItem(req.lines[orphan].spoken, req.lang)), { unknownItem: unknownLine(req, orphan) });
+      if (req.lines[orphan].spoken) {
+        const unit = UNIT_LABEL[newItemUnit(req.lines[orphan])][req.lang];
+        return ask('new_item_price', R.askNewItemPrice(heardItem(req.lines[orphan].spoken, req.lang), unit), { lineIndex: orphan });
+      }
       return ask('item', R.askItem, { lineIndex: orphan });
     }
     const noQty = req.lines.findIndex((l) => l.q == null);
@@ -203,13 +222,20 @@ export function buildDraft(state, req) {
     customerId = added.id;
   }
   if (req.intent === 'remove') return { state: s, draft: null };
+  // A new item is added to this copy of the shop too, so it is real only after "haan".
+  const reqLines = (req.lines || []).map((l) => {
+    if (l.itemId || !l.newItem) return l;
+    const added = L.addItem(s, l.newItem);
+    s = added.state;
+    return { ...l, itemId: added.id };
+  });
   if (req.intent === 'sale') {
-    const lines = req.lines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount } : { itemId: l.itemId, q: l.q }));
+    const lines = reqLines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount } : { itemId: l.itemId, q: l.q }));
     const paid = req.paidMode === 'all' ? 'all' : req.paidMode === 'none' ? 0 : req.paid;
     return { state: s, draft: L.quoteSale(s, { customerId, lines, paid }) };
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount }) };
-  if (req.intent === 'stock_in') return { state: s, draft: L.quoteStockIn(s, { lines: req.lines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost }) };
+  if (req.intent === 'stock_in') return { state: s, draft: L.quoteStockIn(s, { lines: reqLines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost }) };
   throw new L.LedgerError('cannot_build', req.intent);
 }
 
@@ -221,6 +247,13 @@ function lineText(state, lines, lang) {
 }
 
 function readBack(s, req, draft) {
+  const R = replies(req.lang);
+  const added = (req.lines || []).filter((l) => !l.itemId && l.newItem)
+    .map((l) => `${R.newItem(itemName({ names: l.newItem.names }, req.lang), money(l.newItem.price), UNIT_LABEL[l.newItem.unit][req.lang])} `).join('');
+  return added + readBackBody(s, req, draft);
+}
+
+function readBackBody(s, req, draft) {
   const R = replies(req.lang);
   if (draft.type === 'sale') {
     return R.sale({
@@ -296,6 +329,9 @@ function answer(state, pending, heard, now) {
   } else if (slot === 'amount') {
     const a = parseAmountAnswer(heard);
     if (typeof a === 'number' && a > 0) next = { ...req, amount: a };
+  } else if (slot === 'new_item_price') {
+    const price = parseAmountAnswer(heard);
+    if (typeof price === 'number' && price > 0) next = setLine(req, pending.lineIndex, newItemLine(req, pending.lineIndex, price));
   } else if (slot === 'stock_lines') {
     // "bees kilo cheeni, 800 rupaye": the items that came, and what they cost if said.
     const p = parseUtterance(heard, state);

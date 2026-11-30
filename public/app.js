@@ -419,11 +419,15 @@ function renderSheet() {
     req.lines.forEach((l, i) => {
       const item = l.itemId ? L.findItem(s, l.itemId) : null;
       const priced = d?.lines?.[i];
-      const unit = item ? UNIT_LABEL[item.unit][app.lang] : '';
+      // A new item (said by voice, price asked) is not in the list until Save: show it by name.
+      const unit = item ? UNIT_LABEL[item.unit][app.lang] : l.newItem ? UNIT_LABEL[l.newItem.unit][app.lang] : '';
+      const first = l.newItem && !l.itemId
+        ? `<option value="" selected>${esc(itemName({ names: l.newItem.names }, app.lang))} (${u.newCustomerTag})</option>`
+        : `<option value="">${u.chooseItem}</option>`;
       const value = priced ? priced.q / L.Q : l.q != null ? l.q / L.Q : '';
       const options = s.items.map((it) => `<option value="${it.id}"${it.id === l.itemId ? ' selected' : ''}>${esc(itemName(it, app.lang))}</option>`).join('');
       html += `<div class="line">
-        <select data-field="item" data-i="${i}" aria-label="${u.item}"><option value="">${u.chooseItem}</option>${options}</select>
+        <select data-field="item" data-i="${i}" aria-label="${u.item}">${first}${options}</select>
         <input type="number" inputmode="decimal" step="0.25" min="0" data-field="q" data-i="${i}" value="${value}" placeholder="${esc(unit)}" aria-label="${u.quantity} ${esc(unit)}">
         <span class="amt">${priced && req.intent === 'sale' ? rupee(priced.amount) : esc(unit)}</span>
       </div>`;
@@ -504,10 +508,6 @@ function applyOutcome(out, { follow = true } = {}) {
   app.reply = out.say;
   app.showExamples = Boolean(out.notUnderstood);
   if (out.notUnderstood && !app.pending) app.view = 'home';
-  if (out.unknownItem) {
-    app.view = 'stock';
-    app.prefill = { name: out.unknownItem.spoken, q: out.unknownItem.intent === 'stock_in' ? out.unknownItem.q : null };
-  }
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
   if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
   if (out.show && !out.saved) {
