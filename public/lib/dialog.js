@@ -161,6 +161,12 @@ function advance(state, req, questions, now) {
     if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
     if (req.amount == null) return ask('amount', R.askAmount);
   } else if (req.intent === 'stock_in') {
+    if (!req.lines.length) return ask('stock_lines', R.askStockLines);
+    const orphan = req.lines.findIndex((l) => !l.itemId);
+    if (orphan >= 0) {
+      if (req.lines[orphan].spoken) return result(state, null, R.unknownItem(req.lines[orphan].spoken), { unknownItem: true });
+      return ask('item', R.askItem, { lineIndex: orphan });
+    }
     const noQty = req.lines.findIndex((l) => l.q == null);
     if (noQty >= 0) return ask('quantity', askQuantity(R, itemOf(state, req.lines[noQty].itemId), req.lang), { lineIndex: noQty });
   }
@@ -282,6 +288,10 @@ function answer(state, pending, heard, now) {
   } else if (slot === 'amount') {
     const a = parseAmountAnswer(heard);
     if (typeof a === 'number' && a > 0) next = { ...req, amount: a };
+  } else if (slot === 'stock_lines') {
+    // "bees kilo cheeni, 800 rupaye": the items that came, and what they cost if said.
+    const p = parseUtterance(heard, state);
+    if (p.lines.length) next = { ...req, lines: p.lines.map((l) => ({ ...l })), cost: p.cost ?? p.paid ?? req.cost };
   } else if (slot === 'which_line') {
     const itemId = parseItemAnswer(heard, state);
     const index = req.lines.findIndex((l) => l.itemId === itemId);
@@ -294,6 +304,12 @@ function answer(state, pending, heard, now) {
   if (next) return advance(state, next, pending.questions, now);
   if (pending.questions >= MAX_QUESTIONS) return giveUp(state, req);
   return result(state, { ...pending, questions: pending.questions + 1 }, `${R.notUnderstood} ${pending.question}`);
+}
+
+// An entry filled in on a form (the Stock tab's "stock arrived"): it goes through the
+// same checks and read-back card as speech, so it is saved only after Save.
+export function startEntry(state, req, now = new Date()) {
+  return advance(state, req, 0, now);
 }
 
 // ---------- "haan" / "nahi" / a correction ----------

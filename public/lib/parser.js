@@ -76,7 +76,11 @@ const LATER = keySet(['nantar', 'baad', 'baadmein', 'later']);
 const CASH = keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda']);
 const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'poore', 'purna', 'sagla', 'sagle', 'full']);
 const PAISE = keySet(['paise', 'paisa', 'money', 'paisa']);
-const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'mangaya', 'mangwaya', 'mangvaya', 'arrived', 'supplier']);
+const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'stocks', 'mangaya', 'mangwaya', 'mangvaya', 'arrived',
+  'supplier', 'received', 'came', 'added']);
+// "Add new stock", "naya maal aaya", "stock jodna hai": stock is coming in, but no item named yet.
+const ADD_STOCK = keySet(['add', 'added', 'adding', 'jodo', 'jod', 'joda', 'jodna', 'jodiye', 'jodun', 'daalo', 'dalo', 'bharo', 'enter',
+  'new', 'naya', 'naye', 'nayi', 'navin', 'nava', 'navi', 'aaya', 'aayi', 'aaye', 'aala', 'aali', 'aale', 'arrived', 'received', 'came']);
 const QUESTION = keySet(['kitna', 'kitne', 'kitni', 'kiti', 'kevdha', 'how', 'much', 'kya', 'kay', 'kaay', 'kaunsa', 'kaun', 'konta', 'konte', 'kiska', 'kiske', 'konache', 'kunache', 'which', 'who', 'what']);
 const STOCK_WORDS = keySet(['maal', 'stock', 'stocks', 'saman', 'samaan', 'items', 'cheez', 'cheezein', 'inventory']);
 // "How much is left / available?" Hindi, Marathi (urla, shillak) and English.
@@ -503,6 +507,10 @@ export function parseUtterance(text, state) {
       return { ...result, intent: 'ask_stock', lines: ids.map((itemId) => ({ itemId, spoken: '', q: null, amount: null })) };
     }
     if (!hasItems && (has(STOCK_WORDS) || has(STOCK_LEFT)) && (has(QUESTION) || has(SHOW))) return { ...result, intent: 'ask_stock' };
+  }
+  // Stock coming in with no item named: ask which item and how much, never "not understood".
+  if (!hasItems && !result.customer && !hasQuantity && !has(QUESTION) && (has(STOCK_WORDS) || has(STOCK_IN)) && has(ADD_STOCK)) {
+    return { ...result, intent: 'stock_in', lines: [], missing: ['stock_lines'] };
   }
   if (has(QUESTION) && has(BALANCE) && !hasItems && !readMoney(tokens, tags, new Set()).some((m) => m.marked)) {
     result.intent = 'ask_balance';
