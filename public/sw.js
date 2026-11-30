@@ -6,7 +6,7 @@
 // a file, the "fetch" event below decides where the answer comes from.
 
 // Change this name when the list of files changes, so old copies are thrown away.
-const CACHE = 'bolkhata-v3';
+const CACHE = 'bolkhata-v4';
 
 // Every file the app needs to start. Paths are relative to this file, so the
 // same list works on localhost and on GitHub Pages (/bolkhata/).
@@ -38,7 +38,8 @@ const FILES = [
 
 // 1. Install: save a copy of every file. If one is missing, nothing is saved.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  // cache: 'reload' fetches every file fresh from the server, not from the browser's own cache.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
   self.skipWaiting(); // start working without waiting for old tabs to close
 });
 
@@ -81,7 +82,14 @@ const SLOW_MS = 3000;
 // Internet first, so every fix reaches the phone straight away.
 // If the internet is gone, or gives no answer within SLOW_MS, use the saved copy.
 async function answer(request) {
-  const fromInternet = fetch(request).then((response) => {
+  // Ask the server itself, not the browser's short-term cache (GitHub Pages lets browsers
+  // reuse a file for 10 minutes). 'no-cache' sends a tiny "has it changed?" request, so a
+  // fix reaches the phone the next time the app opens. A page load (navigate) has to be
+  // rebuilt from its address to change how it is fetched.
+  const fresh = request.mode === 'navigate'
+    ? new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' })
+    : new Request(request, { cache: 'no-cache' });
+  const fromInternet = fetch(fresh).then((response) => {
     saveToCache(request, response);
     return response;
   });

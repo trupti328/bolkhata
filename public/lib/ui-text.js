@@ -28,7 +28,7 @@ export const UI = {
     unreadableKhata: 'पुराना खाता पढ़ा नहीं जा सका, उसे बदला नहीं गया है। अभी कुछ सेव नहीं होगा।',
     keptAside: 'पुराना खाता पढ़ा नहीं जा सका। उसकी कॉपी फ़ोन में रखी है, नया खाता शुरू किया।',
     reversed: 'हटाई गई', replaced: 'सुधारी गई', sale: 'बिक्री', payment: 'जमा', stockIn: 'माल आया', cash: 'नकद ग्राहक',
-    version: 'वर्ज़न', localCopy: 'इस कंप्यूटर की कॉपी',
+    version: 'वर्ज़न', localCopy: 'इस कंप्यूटर की कॉपी', updateReady: 'नया वर्ज़न आया है। खोलने के लिए यहाँ छुएँ',
     cashIn: 'नकद आए', newUdhaar: 'नया उधार', entriesToday: 'आज की एंट्री', saleCount: 'बिक्री', paymentCount: 'जमा',
     errors: {
       udhaar_needs_customer: 'उधार के लिए ग्राहक चुनिए', paid_more_than_total: 'मिले पैसे बिल से ज़्यादा हैं',
@@ -75,7 +75,7 @@ export const UI = {
     unreadableKhata: 'जुने खाते वाचता आले नाही, ते बदलले नाही. आत्ता काहीही जतन होणार नाही.',
     keptAside: 'जुने खाते वाचता आले नाही. त्याची प्रत फोनमध्ये ठेवली आहे, नवीन खाते सुरू केले.',
     reversed: 'काढली', replaced: 'दुरुस्त केली', sale: 'विक्री', payment: 'जमा', stockIn: 'माल आला', cash: 'रोख ग्राहक',
-    version: 'आवृत्ती', localCopy: 'या संगणकावरची प्रत',
+    version: 'आवृत्ती', localCopy: 'या संगणकावरची प्रत', updateReady: 'नवीन आवृत्ती आली आहे. उघडण्यासाठी इथे टॅप करा',
     cashIn: 'रोख आले', newUdhaar: 'नवीन उधारी', entriesToday: 'आजच्या नोंदी', saleCount: 'विक्री', paymentCount: 'जमा',
     errors: {
       udhaar_needs_customer: 'उधारीसाठी ग्राहक निवडा', paid_more_than_total: 'मिळालेले पैसे बिलापेक्षा जास्त आहेत',
@@ -122,7 +122,7 @@ export const UI = {
     unreadableKhata: 'The saved khata could not be read, so it was left untouched. Nothing is saved for now.',
     keptAside: 'The saved khata could not be read. A copy is kept on the phone, and a new khata was started.',
     reversed: 'Removed', replaced: 'Corrected', sale: 'Sale', payment: 'Payment', stockIn: 'Stock in', cash: 'Cash customer',
-    version: 'Version', localCopy: 'local copy',
+    version: 'Version', localCopy: 'local copy', updateReady: 'A new version is ready. Tap here to load it',
     cashIn: 'Cash in', newUdhaar: 'New udhaar', entriesToday: "Today's entries", saleCount: 'sales', paymentCount: 'payments',
     errors: {
       udhaar_needs_customer: 'Choose a customer for udhaar', paid_more_than_total: 'Paid is more than the bill',

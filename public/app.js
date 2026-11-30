@@ -285,9 +285,11 @@ function versionText(u) {
 
 function renderView() {
   const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
-  // While saving fails, a red bar stays pinned at the top of every screen.
+  // Pinned at the top of every screen: a newer version to load, and the red "not saved" bar.
+  const update = app.updateReady ? `<button type="button" class="update-bar" data-action="reload">⟳ ${esc(t().updateReady)}</button>` : '';
   const warning = app.unsaved ? `<div class="save-warning" role="alert">⚠ ${esc(notSavedText())}</div>` : '';
-  $('view').innerHTML = warning + views[app.view]();
+  const bars = update + warning;
+  $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
 }
 
 function renderTabs() {
@@ -647,6 +649,7 @@ document.addEventListener('click', (event) => {
     handleUtterance(t().examples[Number(example)], { voice: false, follow: false });
   } else if (action === 'save') onSave();
   else if (action === 'cancel') onCancel();
+  else if (action === 'reload') location.reload();
   else if (action === 'paid-all') editCard((req) => { req.paidMode = 'all'; });
   else if (action === 'paid-none') editCard((req) => { Object.assign(req, { paidMode: 'none', paid: 0 }); });
   else if (action === 'reset') {
@@ -724,6 +727,23 @@ $('install').addEventListener('click', async () => {
 
 // Keep a copy of the app on the phone so it opens without internet (see sw.js).
 // Service workers need https or localhost, so on a Wi-Fi address this is skipped.
+// A shop keeps BolKhata open all day, so a fix on the live link would never load. When the
+// app comes back to the screen, check the live version; if it is newer, show a bar to load
+// it. Never reload by itself: that could drop an entry the shopkeeper is confirming.
+async function checkForUpdate() {
+  if (!VERSION.commit || app.updateReady || !navigator.onLine) return; // local copies have no version
+  try {
+    const text = await (await fetch('./version.js', { cache: 'no-store' })).text();
+    const live = (text.match(/commit: '([0-9a-f]+)'/) || [])[1];
+    if (live && live !== VERSION.commit) {
+      app.updateReady = true;
+      renderView();
+    }
+  } catch { /* offline or slow: check again next time */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+setTimeout(checkForUpdate, 15000);
+
 // Ask Chrome not to clear the khata when the phone runs low on space. Chrome decides
 // quietly (no popup); if it says no, the data is kept as before.
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
