@@ -253,13 +253,13 @@ body.card-open .bubble.heard { display: none; }
    Signature: the saffron mic and the spoken reply that answers it.
    ===================================================================== */
 :root {
-  --shell: #1e2a5a;
-  --shell-2: #2a3a78;
-  --ground: #f3f4f8;
+  --shell: #7f1d1d;
+  --shell-2: rgba(0, 0, 0, 0.22);
+  --ground: #f5f3f1;
   --surface: #ffffff;
   --ink: #161a2b;
   --muted: #586074;
-  --line: #e2e5ee;
+  --line: #e8e3df;
   --red: #b3261e;
   --red-bg: #fdeceb;
   --green: #18794e;
@@ -299,10 +299,10 @@ main { scrollbar-width: thin; scrollbar-color: #c9cede transparent; }
   background-position: right 5px center, right 0 center; background-size: 5px 5px; background-repeat: no-repeat;
 }
 .lang-pick select:focus-visible { outline: none; }
-.lang-pick:focus-within { outline: 3px solid var(--mic); outline-offset: 2px; }
+.lang-pick:has(select:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
 .lang-pick select option { color: var(--ink); background: #fff; }
 .icon-btn { width: 40px; height: 40px; border-radius: 10px; background: var(--shell-2); display: grid; place-items: center; transition: background var(--fast) var(--ease-out); }
-.icon-btn:active { background: #34468c; }
+.icon-btn:active { background: rgba(0, 0, 0, 0.35); }
 .icon-btn .ico { width: 20px; height: 20px; }
 @media (max-width: 420px) { .lang-pick { padding: 0 8px; } .lang-pick .ico { display: none; } }
 
@@ -365,7 +365,7 @@ button.stat:active { background: var(--ground); }
 .add-item input, .add-item select { min-height: 44px; border-color: var(--line); }
 .add-item button { background: var(--shell); min-height: 46px; font-weight: 700; }
 .reset { min-height: 40px; background: var(--surface); border-color: var(--line); }
-.update-bar { background: #e8ecfb; color: var(--shell); border-bottom-color: var(--shell); }
+.update-bar { background: #fbeaea; color: var(--shell); border-bottom-color: var(--shell); }
 
 /* ---------- confirm card: rises from the dock when the app reads back ---------- */
 .sheet {
@@ -401,7 +401,7 @@ button.stat:active { background: var(--ground); }
 .mic:active { transform: scale(0.92); background: var(--mic-press); }
 .mic[data-status="listening"] { background: var(--red); box-shadow: 0 4px 12px rgba(179, 38, 30, 0.35); }
 .mic[data-status="listening"]::after { inset: -6px; border-width: 3px; animation: pulse 1.1s var(--ease-out) infinite; }
-.mic[data-status="speaking"] { background: var(--shell); box-shadow: 0 4px 12px rgba(30, 42, 90, 0.3); }
+.mic[data-status="speaking"] { background: var(--green); box-shadow: 0 3px 10px rgba(24, 121, 78, 0.3); }
 .mic[data-status="thinking"] { background: var(--amber); }
 .status { grid-column: 3; min-width: 0; font-size: 15px; color: var(--ink); line-height: 1.25; }
 .type-row input { min-height: 44px; background: var(--ground); border-color: transparent; font-size: 16px; }
@@ -411,10 +411,55 @@ button.stat:active { background: var(--ground); }
 /* ---------- tabs ---------- */
 .tabs { background: var(--surface); border-top: 1px solid var(--line); }
 .tabs button { min-height: 58px; gap: 3px; transition: color var(--fast) var(--ease-out); }
-.tabs button .ico { width: 24px; height: 24px; padding: 3px 16px; box-sizing: content-box; border-radius: 999px; transition: background var(--fast) var(--ease-out); }
+.tabs button .tab-ico { display: grid; place-items: center; width: 56px; height: 30px; border-radius: 999px; font-size: 0; transition: background var(--fast) var(--ease-out); }
+.tabs button .tab-ico .ico { width: 22px; height: 22px; }
 .tabs button[aria-current="page"] { color: var(--shell); box-shadow: none; }
-.tabs button[aria-current="page"] .ico { background: #e4e8f7; }
+.tabs button[aria-current="page"] .tab-ico { background: #f8e4e4; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Dock in one row, the way WhatsApp places its voice button: type box, send, mic.
+   The status line sits above it and only takes space when it says something. */
+.dock { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; padding: 8px 12px 10px; }
+.dock > .talk { grid-column: 1 / -1; }
+.mic-row { display: contents; }
+.status { grid-column: 1 / -1; grid-row: 2; font-size: 14px; color: var(--muted); margin: 4px 2px 6px; min-height: 0; }
+.status:empty { display: none; }
+.type-row { grid-column: 1; grid-row: 3; }
+.mic { grid-column: 2; grid-row: 3; width: 52px; height: 52px; box-shadow: 0 3px 10px rgba(232, 89, 12, 0.35); }
+.mic svg { width: 26px; height: 26px; }
+.mic[data-status="listening"]::after { inset: -5px; }
+.type-row input { min-height: 48px; border-radius: 24px; padding: 0 16px; }
+.type-row button { min-height: 48px; border-radius: 24px; padding: 0 16px; }
+.type-row button { background: transparent; color: var(--shell); border: 1px solid var(--line); }
+.type-row button:active { background: var(--ground); }
+
+/* Language: one button, our own menu (the browser's select list cannot be styled). */
+.lang-pick { padding: 0; background: none; height: auto; position: relative; }
+.lang-pick:has(select:focus-visible) { outline: none; }
+#langBtn {
+  display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 10px; border: 0; border-radius: 10px;
+  background: var(--shell-2); color: #fff; font-size: 16px; font-weight: 600; transition: background var(--fast) var(--ease-out);
+}
+#langBtn:active, #langBtn[aria-expanded="true"] { background: rgba(0, 0, 0, 0.35); }
+#langBtn .ico { width: 18px; height: 18px; }
+#langBtn .chev { width: 16px; height: 16px; transition: transform var(--fast) var(--ease-out); }
+#langBtn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.lang-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 220px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(40, 20, 20, 0.18); transform-origin: top right;
+  animation: menu-in 160ms var(--ease-out);
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.lang-menu button {
+  display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 44px; padding: 9px 12px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 17px; text-align: left;
+}
+.lang-menu button small { font-size: 13px; color: var(--muted); line-height: 1.3; }
+.lang-menu button:hover, .lang-menu button:focus-visible { background: var(--ground); outline: none; }
+.lang-menu button[aria-checked="true"] { background: #f8e4e4; color: var(--shell); font-weight: 700; }
+@media (max-width: 420px) { #langBtn > .ico:first-child { display: none; } }
+@media (max-width: 420px) { #langBtn .chev { display: block; } }

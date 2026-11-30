@@ -148,13 +148,14 @@ const ICON = {
 function renderHeader() {
   document.querySelector('.brand h1').textContent = t().title;
   $('tagline').textContent = t().tagline;
-  const pick = $('langs');
-  pick.value = app.langMode;
-  // In Auto, the option says which language it is following right now.
+  // One language button; its menu lists Auto and the three languages.
   const names = { hi: 'हिन्दी', mr: 'मराठी', en: 'English' };
-  pick.querySelector('option[value="auto"]').textContent = app.langMode === 'auto' ? `${t().auto} · ${names[app.lang]}` : t().auto;
-  pick.title = t().autoHint;
-  $('langLabel').textContent = t().language;
+  $('langNow').textContent = app.langMode === 'auto' ? t().auto : names[app.langMode];
+  $('langBtn').setAttribute('aria-label', `${t().language}: ${$('langNow').textContent}`);
+  document.querySelectorAll('#langMenu [data-lang]').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.lang === app.langMode));
+    if (b.dataset.lang === 'auto') b.innerHTML = `${t().auto}<small>${esc(t().autoHint)}</small>`;
+  });
   const install = $('install');
   install.hidden = !installOffer;
   install.title = t().install;
@@ -356,7 +357,7 @@ function renderView() {
 function renderTabs() {
   const icons = { home: ICON.khata, customers: ICON.people, stock: ICON.box, today: ICON.calendar };
   $('tabs').innerHTML = Object.entries(t().tabs).map(([key, label]) =>
-    `<button type="button" data-tab="${key}" ${app.view === key ? 'aria-current="page"' : ''}><span class="ico" aria-hidden="true">${icons[key]}</span>${label}</button>`).join('');
+    `<button type="button" data-tab="${key}" ${app.view === key ? 'aria-current="page"' : ''}><span class="tab-ico" aria-hidden="true">${icons[key]}</span>${label}</button>`).join('');
 }
 
 function renderDock() {
@@ -816,6 +817,7 @@ document.addEventListener('click', (event) => {
     remember('bolkhata.langMode', lang);
     if (lang !== 'auto') app.lang = lang;
     remember('bolkhata.lang', app.lang);
+    setLangMenu(false);
     render();
   } else if (editItem) {
     app.editItem = app.editItem === editItem ? null : editItem;
@@ -856,14 +858,17 @@ $('mic').addEventListener('click', () => {
   startListening();
 });
 
-$('langs').addEventListener('change', (event) => {
-  const lang = event.target.value;
-  stopListening();
-  app.langMode = lang;
-  remember('bolkhata.langMode', lang);
-  if (lang !== 'auto') app.lang = lang;
-  remember('bolkhata.lang', app.lang);
-  render();
+function setLangMenu(open) {
+  $('langMenu').hidden = !open;
+  $('langBtn').setAttribute('aria-expanded', String(open));
+  if (open) $('langMenu').querySelector('[aria-checked="true"]')?.focus();
+}
+$('langBtn').addEventListener('click', () => setLangMenu($('langMenu').hidden));
+document.addEventListener('click', (event) => {
+  if (!$('langMenu').hidden && !event.target.closest('.lang-pick')) setLangMenu(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('langMenu').hidden) { setLangMenu(false); $('langBtn').focus(); }
 });
 
 $('mute').addEventListener('click', () => {
