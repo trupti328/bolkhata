@@ -217,3 +217,24 @@ test('a missing UPI payment is reversed, so the udhaar comes back', () => {
   s = moveToUdhaar(s, pay.entry.id, { now: at(3) }).state;
   assert.equal(balanceOf(s, suresh), owed);
 });
+
+test('a split sale expects only its UPI part; the cash part is never chased', () => {
+  let s = shop();
+  const sale = record(s, quoteSale(s, { customerId: cust(s, 'Ramesh Gupta'), lines: [{ itemId: item(s, 'cheeni'), q: 2 * Q }], paid: 'all', upiPaid: 5000 }), { now: at(0) });
+  s = sale.state;
+  assert.equal(reconcile(s).rows.get(sale.entry.id).amount, 5000);
+  s = record(s, quoteArrival({ amount: 5000, source: 'soundbox' }), { now: at(1) }).state;
+  assert.equal(reconcile(s).rows.get(sale.entry.id).status, 'confirmed');
+  assert.equal(reconcile(s).totals.verifiedAmount, 5000);
+});
+
+test('a missing split sale moves to udhaar for the UPI part only', () => {
+  let s = shop();
+  const ramesh = cust(s, 'Ramesh Gupta');
+  const owed = balanceOf(s, ramesh);
+  const sale = record(s, quoteSale(s, { customerId: ramesh, lines: [{ itemId: item(s, 'cheeni'), q: 2 * Q }], paid: 'all', upiPaid: 5000 }), { now: at(0) });
+  s = bankCheck(sale.state, '', { now: at(10) }).state;
+  s = moveToUdhaar(s, sale.entry.id, { now: at(11) }).state;
+  assert.equal(balanceOf(s, ramesh) - owed, 5000);
+  assert.equal(s.entries.at(-1).paid, 4000);
+});

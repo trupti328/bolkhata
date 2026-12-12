@@ -81,19 +81,58 @@ function priceLine(state, line) {
   return { itemId: item.id, q: line.q, unitPrice, amount: lineAmount(line.q, unitPrice) };
 }
 
-// paid: whole paise, or 'all' for a fully paid (cash) sale.
-// via: 'upi' when the money came by UPI (kept so payments can be checked later); cash has no via.
-export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, via }) {
+// The goods of a sale at their prices, before any discount: { priced, subtotal }.
+export function priceSale(state, lines) {
   if (!lines.length) throw new LedgerError('no_items');
   const priced = lines.map((line) => priceLine(state, line));
-  const total = priced.reduce((sum, l) => sum + l.amount, 0);
+  return { priced, subtotal: priced.reduce((sum, l) => sum + l.amount, 0) };
+}
+
+// How much of a sale or payment came by UPI (the rest of a sale was cash). One rule for
+// every place that asks "did this money have to arrive in the bank?".
+export const upiOf = (e) => e.upiPaid ?? (e.via === 'upi' ? (e.type === 'sale' ? e.paid : e.amount) : 0) ?? 0;
+
+// paid: whole paise, or 'all' for a fully paid (cash) sale. paid is everything handed over, UPI and cash.
+// discount: whole paise taken off the bill (0 to the subtotal); total = subtotal - discount, and
+//   paid and udhaar are worked out from that net total.
+// via: 'upi' when money came by UPI (kept so payments can be checked later); cash has no via.
+// upiPaid: a split sale ("50 PhonePe se aur 40 cash"): the UPI part of paid; the rest was cash.
+export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, via, discount: discountIn = 0, upiPaid = null }) {
+  const { priced, subtotal } = priceSale(state, lines);
+  const discount = discountIn ?? 0;
+  if (!Number.isInteger(discount) || discount < 0) throw new LedgerError('bad_discount', discount);
+  if (discount > subtotal) throw new LedgerError('discount_too_big', { discount, subtotal });
+  const total = subtotal - discount;
   const paid = paidIn === 'all' ? total : paidIn;
   if (!Number.isInteger(paid) || paid < 0) throw new LedgerError('bad_paid', paid);
   if (paid > total) throw new LedgerError('paid_more_than_total', { paid, total });
+  if (upiPaid != null && (!Number.isInteger(upiPaid) || upiPaid < 0)) throw new LedgerError('bad_upi', upiPaid);
+  if (upiPaid > paid) throw new LedgerError('upi_more_than_paid', { upiPaid, paid });
   if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
   const udhaar = total - paid;
   if (udhaar > 0 && !customerId) throw new LedgerError('udhaar_needs_customer');
-  return { type: 'sale', customerId, lines: priced, total, paid, udhaar, ...(via === 'upi' && paid > 0 ? { via } : {}) };
+  const split = upiPaid > 0;
+  return {
+    type: 'sale', customerId, lines: priced, subtotal, ...(discount > 0 ? { discount } : {}), total, paid, udhaar,
+    ...((split || (via === 'upi' && paid > 0)) ? { via: 'upi' } : {}), ...(split ? { upiPaid } : {}),
+  };
+}
+
+// A customer brings goods back: "Sunita ne 1 kilo chawal wapas kiya". The goods are valued at the
+// item's price now, or at the rupees said (amount). refund 'udhaar' lowers that customer's balance
+// (more than they owe is an advance, flagged like a payment); 'cash' means money was handed back.
+// A walk-in (no customer) can only be refunded in cash.
+export function quoteReturn(state, { customerId = null, lines = [], amount = null, refund = null }) {
+  const { priced, subtotal: value } = priceSale(state, lines);
+  if (amount != null && (!Number.isInteger(amount) || amount <= 0)) throw new LedgerError('bad_amount', amount);
+  if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
+  const mode = refund ?? (customerId ? null : 'cash');
+  if (mode !== 'udhaar' && mode !== 'cash') throw new LedgerError('refund_needed');
+  if (mode === 'udhaar' && !customerId) throw new LedgerError('udhaar_needs_customer');
+  const paise = amount ?? value;
+  if (!(paise > 0)) throw new LedgerError('bad_amount', paise);
+  const advance = mode === 'udhaar' ? Math.max(0, paise - Math.max(balanceOf(state, customerId), 0)) : 0;
+  return { type: 'return', customerId, lines: priced, value, amount: paise, refund: mode, ...(advance ? { advance } : {}) };
 }
 
 export function quotePayment(state, { customerId, amount, via }) {
@@ -111,13 +150,17 @@ export function quoteUdhaar(state, { customerId, amount }) {
   return { type: 'opening_balance', customerId, amount, added: true }; // added: said today, shown in the list
 }
 
-// The same sale at its original prices with a different amount paid (no via:
+// The same sale at its original prices and discount with a different amount paid (no via:
 // money that never came is not UPI). Used when an unpaid UPI sale becomes udhaar.
 export function quoteSaleAt(sale, paid) {
   if (!Number.isInteger(paid) || paid < 0 || paid > sale.total) throw new LedgerError('bad_paid', paid);
   const udhaar = sale.total - paid;
   if (udhaar > 0 && !sale.customerId) throw new LedgerError('udhaar_needs_customer');
-  return { type: 'sale', customerId: sale.customerId, lines: sale.lines.map((l) => ({ ...l })), total: sale.total, paid, udhaar };
+  return {
+    type: 'sale', customerId: sale.customerId, lines: sale.lines.map((l) => ({ ...l })),
+    ...(sale.subtotal != null ? { subtotal: sale.subtotal } : {}), ...(sale.discount > 0 ? { discount: sale.discount } : {}),
+    total: sale.total, paid, udhaar,
+  };
 }
 
 // Money that arrived by UPI, as a soundbox, a payment-app alert or a bank SMS reported it.
@@ -196,6 +239,7 @@ export function balances(state) {
     if (e.type === 'opening_balance') add(e.customerId, e.amount);
     else if (e.type === 'sale' && e.customerId) add(e.customerId, e.udhaar);
     else if (e.type === 'payment') add(e.customerId, -e.amount);
+    else if (e.type === 'return' && e.refund === 'udhaar' && e.customerId) add(e.customerId, -e.amount);
   }
   return map;
 }
@@ -216,6 +260,7 @@ export function stockLevels(state) {
     else if (e.type === 'stock_in') e.lines.forEach((l) => add(l.itemId, l.q));
     else if (e.type === 'stock_adjust') add(e.itemId, e.q);
     else if (e.type === 'sale') e.lines.forEach((l) => add(l.itemId, -l.q));
+    else if (e.type === 'return') e.lines.forEach((l) => add(l.itemId, l.q));
   }
   return map;
 }
@@ -268,19 +313,27 @@ export function isSameDay(iso, now) {
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 }
 
-// "Today's sales" is the value of goods sold today, paid or on udhaar.
+// "Today's sales" is the value of goods sold today (after any discount), paid or on udhaar.
+// Returns are their own number: they never reduce sales. A cash refund lowers cash.
 export function dayStats(state, now = new Date()) {
-  const stats = { sales: 0, cash: 0, upi: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0 };
+  const stats = { sales: 0, cash: 0, upi: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0 };
   for (const e of activeEntries(state)) {
     if (!isSameDay(e.at, now)) continue;
     if (e.type === 'sale') {
       stats.sales += e.total;
-      if (e.via === 'upi') stats.upi += e.paid; else stats.cash += e.paid;
+      const upi = upiOf(e);
+      stats.upi += upi;
+      stats.cash += e.paid - upi;
       stats.newUdhaar += e.udhaar;
+      stats.discounts += e.discount || 0;
       stats.saleCount += 1;
     } else if (e.type === 'payment') {
       if (e.via === 'upi') stats.upi += e.amount; else stats.cash += e.amount;
       stats.paymentCount += 1;
+    } else if (e.type === 'return') {
+      stats.returns += e.amount;
+      stats.returnCount += 1;
+      if (e.refund === 'cash') stats.cash -= e.amount;
     } else if (e.type === 'opening_balance' && e.added) {
       stats.newUdhaar += e.amount;
     }
@@ -326,7 +379,7 @@ export function lastCorrectable(state, { customerId = null } = {}) {
   for (let i = state.entries.length - 1; i >= 0; i -= 1) {
     const e = state.entries[i];
     if (customerId && e.customerId !== customerId) continue;
-    if (['sale', 'payment', 'stock_in', ...(customerId ? ['opening_balance'] : [])].includes(e.type) && !reversed.has(e.id) && (e.type !== 'opening_balance' || e.added)) return e;
+    if (['sale', 'payment', 'return', 'stock_in', ...(customerId ? ['opening_balance'] : [])].includes(e.type) && !reversed.has(e.id) && (e.type !== 'opening_balance' || e.added)) return e;
   }
   return null;
 }

@@ -20,17 +20,19 @@ import { KNOWN_ITEMS, findCommonItem } from './catalog.js';
 // later (for shops saved before), like Marathi "गव्हाचा" for wheat.
 const CATALOG_BY_KEY = new Map(KNOWN_ITEMS.map((c) => [c.key, c]));
 
-const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(phoneticKey));
+// A word list entry may be Devanagari (loanwords as Chrome writes them): it is keyed like speech is.
+const wordKey = (w) => phoneticKey(hasDevanagari(w) ? transliterateWord(w) : w);
+const keySet = (words) => new Set(words.flatMap((w) => w.split(' ')).map(wordKey));
 const keyMap = (groups) => {
   const map = new Map();
-  for (const [value, words] of groups) for (const w of words) map.set(phoneticKey(w), value);
+  for (const [value, words] of groups) for (const w of words) map.set(wordKey(w), value);
   return map;
 };
 
 // ---------- vocabulary (Hindi, Marathi and English, as spoken or as Chrome writes it) ----------
 
 const NUMBERS = keyMap([
-  [1, ['ek', 'one']], [2, ['do', 'don', 'two']], [3, ['teen', 'tin', 'three']],
+  [1, ['ek', 'one']], [2, ['do', 'don', 'two', 'टू']], [3, ['teen', 'tin', 'three']],
   [4, ['char', 'chaar', 'four']], [5, ['paanch', 'panch', 'paach', 'pach', 'five']],
   [6, ['chhe', 'chhah', 'chah', 'chha', 'saha', 'six']], [7, ['saat', 'seven']],
   [8, ['aath', 'eight']], [9, ['nau', 'nine']], [10, ['das', 'dus', 'daha', 'ten']],
@@ -80,7 +82,7 @@ function hundredsOf(key) {
 }
 
 const UNITS = keyMap([
-  ['kg', ['kilo', 'kilos', 'kg', 'kgs', 'kilogram', 'kilograms', 'kelo']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
+  ['kg', ['kilo', 'kilos', 'kg', 'kgs', 'kilogram', 'kilograms', 'kelo', 'केजी']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
   ['litre', ['litre', 'liter', 'litar', 'leetar', 'ltr', 'litres', 'liters', 'l', 'lt', 'lts', 'ltrs']], ['ml', ['ml', 'mili', 'millilitre']],
   ['packet', ['packet', 'packets', 'paket', 'paiket', 'pocket', 'pakit', 'paakit', 'puda', 'pudi', 'pack']],
   ['piece', ['piece', 'pieces', 'pis', 'pcs', 'nag']], ['dozen', ['dozen', 'darjan', 'dajan', 'dazan']],
@@ -88,15 +90,18 @@ const UNITS = keyMap([
 
 const MONEY = keySet(['rupaye', 'rupay', 'rupye', 'rupae', 'rupya', 'rupaya', 'rupees', 'rupee', 'rs', 'rupe', 'rupaiya', 'rupaiye', 'rupaye']);
 const PAID = keySet(['diye', 'diya', 'die', 'di', 'dile', 'dila', 'dili', 'dilet', 'mile', 'mila', 'mili', 'jama', 'chuka', 'chukaya', 'chukaye', 'chukaye',
-  'bhare', 'bhara', 'bharle', 'bharla', 'paid', 'pay', 'gave', 'given', 'chukavle', 'chukvle']);
-const UDHAAR = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'khata', 'khate', 'khaate', 'credit', 'baaki', 'baki', 'bakaya']);
+  'bhare', 'bhara', 'bharle', 'bharla', 'paid', 'पेड', 'pay', 'gave', 'given', 'chukavle', 'chukvle']);
+const UDHAAR = keySet(['क्रेडिट', 'udhaar', 'udhar', 'udhaari', 'udhari', 'khata', 'khate', 'khaate', 'credit', 'baaki', 'baki', 'bakaya']);
 const LATER = keySet(['nantar', 'baad', 'baadmein', 'later']);
-const CASH = keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda']);
+const CASH = keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda', 'कैश', 'कॅश']);
 // Paid by phone: "UPI se", "GPay kiya", "PhonePe pe". Paid in full, and never a supplier name.
-const UPI = keySet(['upi', 'yupi', 'gpay', 'googlepay', 'google', 'phonepe', 'paytm', 'bhim', 'online', 'qr', 'scan', 'scanner']);
+const UPI = keySet(['upi', 'yupi', 'gpay', 'googlepay', 'google', 'phonepe', 'paytm', 'bhim', 'online', 'qr', 'scan', 'scanner',
+  'यूपीआई', 'जीपे', 'गूगल', 'फोनपे', 'पेटीएम', 'भीम', 'ऑनलाइन', 'क्यूआर', 'स्कैन']);
+// Payment apps named when money is announced: "Paytm se 120 aaye".
+const PAY_APPS = keySet(['paytm', 'phonepe', 'gpay', 'googlepay', 'bhim', 'upi', 'पेटीएम', 'फोनपे', 'जीपे', 'भीम', 'यूपीआई']);
 const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'poore', 'purna', 'sagla', 'sagle', 'full']);
 const PAISE = keySet(['paise', 'paisa', 'money', 'paisa']);
-const STOCK_IN = keySet(['aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'stocks', 'mangaya', 'mangwaya', 'mangvaya', 'arrived',
+const STOCK_IN = keySet(['आए', 'aaya', 'aayi', 'aaye', 'aai', 'aala', 'aali', 'aale', 'maal', 'stock', 'stocks', 'mangaya', 'mangwaya', 'mangvaya', 'arrived',
   'supplier', 'received', 'came', 'added']);
 // What an item cost to buy, and the margin: "cheeni kitne mein kharidi thi?", "खरेदी किंमत",
 // "cheeni pe kitna munafa hai?", "purchase price of sugar".
@@ -121,11 +126,15 @@ const WILL_PAY = keySet(['deto', 'deta', 'degi', 'dega', 'denge', 'dein', 'deil'
 const YESTERDAY = keySet(['kal', 'yesterday', 'kaal']);
 const WEEK = keySet(['hafte', 'hafta', 'week', 'aathavda', 'aathavdyat', 'saptah']);
 const PROFIT = keySet(['profit', 'munafa', 'munaafa', 'fayda', 'faayda', 'nafa', 'kamai']);
-const RETURN = keySet(['wapas', 'vapas', 'waapas', 'vaapas', 'wapis', 'vapis', 'return', 'returned', 'returns', 'lautaya', 'lautai', 'lautaye', 'parat', 'parta']);
-const DISCOUNT = keySet(['discount', 'chhoot', 'chhut', 'chut', 'choot', 'concession']);
-const PRICE_FOR = keySet(['mein', 'me', 'main', 'madhe', 'mdhe', 'for', 'at']);
+const RETURN = keySet(['wapas', 'vapas', 'waapas', 'vaapas', 'wapis', 'vapis', 'return', 'returned', 'returns', 'lautaya', 'lautai', 'lautaye', 'parat', 'parta', 'रिटर्न']);
+const DISCOUNT = keySet(['discount', 'chhoot', 'chhut', 'chut', 'choot', 'concession', 'डिस्काउंट', 'soot', 'suut', 'sut', 'सूट']);
+const LESS = keySet(['kam', 'kami', 'कमी', 'less']);
+// Money handed back for returned goods: "paise wapas diye", "refund".
+const REFUND = keySet(['refund', 'refunded']);
+const PARTICLE = keySet(['se', 'pe', 'par', 'mein', 'me', 'ne', 'ka', 'ki', 'ke', 'by', 'via', 'through']);
+const PRICE_FOR = keySet(['mein', 'me', 'main', 'madhe', 'mdhe', 'for', 'at', 'में', 'मे', 'मैं']);
 // Payment truth by voice.
-const NOT_CAME = keySet(['aaya', 'aaye', 'aayi', 'aala', 'aale', 'aali', 'mila', 'mile', 'came', 'come', 'received', 'arrived']);
+const NOT_CAME = keySet(['आए', 'aaya', 'aaye', 'aayi', 'aala', 'aale', 'aali', 'mila', 'mile', 'came', 'come', 'received', 'arrived']);
 const NEG = keySet(['nahi', 'nahin', 'nai', 'nahi', 'nahee', 'nahu', 'nahit', 'not', 'never']);
 const STUCK = keySet(['atka', 'atke', 'atki', 'ataka', 'pending', 'unpaid', 'missing', 'stuck', 'adakla', 'adakle']);
 const BANK = keySet(['bank', 'baink', 'bnk']);
@@ -150,11 +159,18 @@ const EVERYONE = keySet(['sabka', 'sabke', 'sabki', 'sabhi', 'sabhika', 'sabhike
   'everyone', 'everybody', 'all']);
 const NAMES = keySet(['naam', 'nam', 'naav', 'nav', 'nave', 'names', 'name', 'list', 'yadi', 'suchi']);
 // Words that really mean udhaar. ("baaki" alone can also mean "left over".)
-const CREDIT = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'credit', 'khata', 'khate', 'khaate']);
-const PRICE = keySet(['daam', 'dam', 'rate', 'bhav', 'bhaav', 'kimat', 'keemat', 'price', 'cost', 'costs']);
+const CREDIT = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'credit', 'क्रेडिट', 'khata', 'khate', 'khaate']);
+const PRICE = keySet(['daam', 'dam', 'rate', 'रेट', 'प्राइस', 'bhav', 'bhaav', 'kimat', 'keemat', 'price', 'cost', 'costs']);
 // "gehu kitne ka hai?", "गहू कितीला?", "how much is wheat?": the price, not the stock.
 const HOW_MUCH = keySet(['kitne', 'kitna', 'kitni', 'kiti']);
 const FOR_PRICE = keySet(['ka', 'ki', 'ke', 'la', 'is', 'are', 'for']);
+// "minus 100", "negative": never a payment or a sale of the plain number. "sab hata do" means everything.
+const NEGATIVE = keySet(['minus', 'negative', 'माइनस', 'नेगेटिव']);
+const ALL_OF_IT = keySet(['sab', 'sabhi', 'saara', 'sara', 'saare', 'sare', 'everything', 'all', 'sagla', 'sagle', 'saglya']);
+// "kitna udhaar baaki hai total": the whole shop's udhaar, not one person's.
+const GRAND_TOTAL = keySet(['total', 'kul', 'ekun']);
+// Brand names that end in an item word: Dairy Milk is a chocolate, never milk.
+const BRAND_PHRASES = [['dairy', 'milk'], ['डेयरी', 'मिल्क'], ['milk', 'chocolate'], ['milk', 'cake'], ['milky', 'bar']].map((p) => p.map(wordKey));
 const BALANCE = keySet(['baaki', 'baki', 'bakaya', 'udhaar', 'udhar', 'balance', 'dena', 'dene', 'hisaab', 'hisab', 'khata', 'owe', 'owes', 'due', 'pending', 'outstanding']);
 const TODAY = keySet(['aaj', 'aj', 'today', 'aajchi', 'aajcha', 'aajchya']);
 const SOLD = keySet(['becha', 'beche', 'bechi', 'bika', 'bike', 'biki', 'bikta', 'bikti', 'bikte', 'bikri', 'vikri', 'vikla', 'vikle', 'sale', 'sales', 'kamai', 'dhanda', 'galla', 'collection', 'sold', 'sell', 'selling', 'earned', 'earning']);
@@ -324,9 +340,15 @@ function tag(tokens, lex) {
     else if (!tags[i] && MONEY.has(t.key)) tags[i] = { type: 'money' };
   });
 
+  // Brand names that end in an item word ("Dairy Milk") are no item of the shop: leave them untagged.
+  const brand = new Set();
+  tokens.forEach((_, i) => BRAND_PHRASES.forEach((b) => {
+    if (b.every((k, j) => tokens[i + j]?.key === k)) b.forEach((_k, j) => brand.add(i + j));
+  }));
+
   // Items: longest alias first; one wrong letter is tolerated in longer words.
   for (let i = 0; i < tokens.length; i += 1) {
-    if (tags[i]) continue;
+    if (tags[i] || brand.has(i)) continue;
     for (const p of lex.phrases) {
       const slice = tokens.slice(i, i + p.keys.length);
       if (slice.length < p.keys.length || slice.some((_, j) => tags[i + j])) continue;
@@ -361,7 +383,9 @@ function tag(tokens, lex) {
     const prev = tags[span.start - 1];
     // Also with one brand word before the item: "ek Dettol sabun", "do Amul doodh".
     const brand = !next && nextKey && !isVocabulary(tokens[span.end], null) && tags[span.end + 1]?.type === 'item';
-    const keep = ['unit', 'item', 'money'].includes(next?.type) || brand || PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item';
+    // A small count and a word nobody knows ("ek Dairy Milk"): kept, so the word can be asked about.
+    const unknownWord = !next && span.value <= 20 && !UPI.has(nextKey) && nextKey && !isVocabulary(tokens[span.end], null) && /^[\p{L}\p{M}]{3,}$/u.test(tokens[span.end].raw);
+    const keep = ['unit', 'item', 'money'].includes(next?.type) || brand || unknownWord || PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item';
     if (!keep) tags[span.start] = null;
   }
   return tags;
@@ -413,7 +437,9 @@ function isVocabulary(token, tag) {
   return Boolean(tag) || FUNCTION.has(k) || NUMBERS.has(k) || MONEY.has(k) || PAID.has(k) || UDHAAR.has(k) || STOCK_IN.has(k)
     || QUESTION.has(k) || BALANCE.has(k) || TODAY.has(k) || SOLD.has(k) || LOW.has(k) || REORDER.has(k) || YES.has(k)
     || NO.has(k) || CORRECTION.has(k) || CASH.has(k) || ALL.has(k) || LATER.has(k) || CONNECT.has(k) || UNITS.has(k) || /\d/.test(k)
-    || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k) || PEOPLE.has(k) || EVERYONE.has(k) || NAMES.has(k) || WHO.has(k);
+    || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k) || PEOPLE.has(k) || EVERYONE.has(k) || NAMES.has(k) || WHO.has(k)
+    // "20 PhonePe se", "20 UPI baaki cash", "10 discount": how it was paid, never a new item.
+    || UPI.has(k) || DISCOUNT.has(k) || LESS.has(k);
 }
 
 // The Devanagari word the shopkeeper actually said for a name we only have in
@@ -562,6 +588,22 @@ function readLines(tokens, tags, state, consumed, { allowByAmount }) {
     consumed.add(span);
     lines.push({ itemId: null, spoken, q: Math.round(span.value * Q), unit: tags[span.end].unit, amount: null });
   }
+  // A count and a word the app does not know, no unit: "ek Dairy Milk". It is an item to ask about,
+  // never dropped (the rest of the sentence would be priced as if it had not been said).
+  if (allowByAmount) {
+    for (let i = 0; i < tokens.length; i += 1) {
+      const span = tags[i]?.type === 'num' && tags[i].span.start === i ? tags[i].span : null;
+      if (!span || consumed.has(span) || span.value > 20) continue;
+      const words = [];
+      for (let k = span.end; k < tokens.length && words.length < 2; k += 1) {
+        if (tags[k] || isVocabulary(tokens[k], tags[k]) || !/^[\p{L}\p{M}]{3,}$/u.test(tokens[k].raw)) break;
+        words.push(tokens[k].raw);
+      }
+      if (!words.length) continue;
+      consumed.add(span);
+      lines.push({ itemId: null, spoken: words.join(' '), q: Math.round(span.value * Q), unit: null, amount: null });
+    }
+  }
   return lines;
 }
 
@@ -594,6 +636,40 @@ function detectLang(text, keys) {
   return { lang: english > hindi ? 'en' : 'hi', sure: english + hindi > 0 };
 }
 
+// "10 rupaye kam", "20 rupaye discount", "discount 20", "10 rupaye ki chhoot": a discount.
+// -> { paise, span } with the amount said, or { paise: null, span: null } for the word alone
+// ("chhoot de di"), or null when no discount was said.
+function readDiscount(tokens, tags) {
+  for (let d = 0; d < tokens.length; d += 1) {
+    const word = DISCOUNT.has(tokens[d].key);
+    if (!word && !LESS.has(tokens[d].key)) continue;
+    let j = d - 1;
+    while (j >= 0 && CONNECT.has(tokens[j].key)) j -= 1;
+    if (j >= 0 && tags[j]?.type === 'money') j -= 1;
+    const left = j >= 0 && tags[j]?.type === 'num' && tags[j].span.end - 1 === j ? tags[j].span : null;
+    const right = word && tags[d + 1]?.type === 'num' && tags[d + 1].span.start === d + 1 ? tags[d + 1].span : null;
+    const span = left || right;
+    if (span) return { paise: span.value > 0 ? Math.round(span.value * 100) : null, span };
+    if (word) return { paise: null, span: null };
+  }
+  return null;
+}
+
+// A discount said while a card waits ("nahi, 10 rupaye kam"): { said, paise }.
+export function parseDiscount(text, state) {
+  const tokens = tokenize(text);
+  const found = readDiscount(tokens, tag(tokens, buildLexicon(state)));
+  return { said: Boolean(found), paise: found?.paise ?? null };
+}
+
+// "udhaar se ghatao" -> 'udhaar'; "paise lautaye", "cash" -> 'cash'; anything else -> null.
+export function parseRefundAnswer(text) {
+  const keys = tokenize(text).map((t) => t.key);
+  if (keys.some((k) => UDHAAR.has(k) || /^udhar|^khat/.test(k))) return 'udhaar';
+  if (keys.some((k) => CASH.has(k) || PAISE.has(k) || REFUND.has(k) || /^laut|^nagad|^rokh|^parat/.test(k))) return 'cash';
+  return null;
+}
+
 export function parseUtterance(text, state) {
   const tokens = tokenize(text);
   const keys = new Set(tokens.map((t) => t.key));
@@ -602,8 +678,11 @@ export function parseUtterance(text, state) {
   const result = {
     intent: 'unknown', lang, langSure: sure, text: tokens.map((t) => t.raw).join(' '),
     customer: null, lines: [], paidMode: null, paid: null, amount: null, cost: null, correction: null, missing: [],
+    discount: null, discountMode: null, upiPaid: null, cashPaid: null, refund: null,
   };
   if (!tokens.length) return result;
+  // "minus 100", "-2 kilo": a sign is never dropped silently. The sentence is not understood.
+  if (/(^|[\s(])[-\u2212\u2013\u2014]\d/.test(text) || has(NEGATIVE)) return result;
 
   const lex = buildLexicon(state);
   const tags = tag(tokens, lex);
@@ -618,9 +697,23 @@ export function parseUtterance(text, state) {
   const anyMoney = readMoney(tokens, tags, new Set());
 
   // 0. Things the app understands but does not save by voice: say so, never save a guess.
-  if (has(RETURN)) return { ...result, intent: 'unsupported', reason: 'return' };
-  const lessBy = tokens.some((t, i) => t.key === 'kam' && ['money', 'num'].includes(tags[i - 1]?.type) && hasItems);
-  if (has(DISCOUNT) || lessBy) return { ...result, intent: 'unsupported', reason: 'discount' };
+  const disc = readDiscount(tokens, tags);
+  if (disc?.paise > 0) result.discount = disc.paise;
+  if (has(RETURN)) {
+    // "Sunita ne 1 kilo chawal wapas kiya", "ek tel wapas aaya, paise wapas diye": goods come back.
+    const used = new Set();
+    const lines = readLines(tokens, tags, state, used, { allowByAmount: false });
+    if (!lines.length) return { ...result, intent: 'unsupported', reason: 'return' };
+    const said = readMoney(tokens, tags, used).find((m) => m.marked && m.paise > 0);
+    const owes = tokens.some((t) => UDHAAR.has(t.key) || /^udhar|^khat/.test(t.key));
+    const cashBack = has(CASH) || has(REFUND) || (has(PAISE) && (has(PAID) || tokens.some((t) => /^laut/.test(t.key))));
+    result.intent = 'return';
+    result.lines = lines;
+    result.amount = said ? said.paise : null;
+    result.refund = owes ? 'udhaar' : cashBack ? 'cash' : null;
+    if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
+    return result;
+  }
 
   // Payment truth by voice: "bank check karo", "kiska paisa nahi aaya", "kitna UPI aaya / atka".
   if (has(BANK) && (has(CHECK) || has(SHOW))) return { ...result, intent: 'bank_check' };
@@ -631,7 +724,7 @@ export function parseUtterance(text, state) {
     return { ...result, intent: 'ask_upi' };
   }
   // Money told aloud from a payment app: "Paytm se 120 aaye", "PhonePe par 38 mile Sunita ke".
-  if (!hasItems && anyMoney.length === 1 && has(NOT_CAME) && tokens.some((t) => ['paytm', 'phonepe', 'gpay', 'googlepay', 'bhim', 'upi'].map(phoneticKey).includes(t.key))
+  if (!hasItems && anyMoney.length === 1 && has(NOT_CAME) && tokens.some((t) => PAY_APPS.has(t.key))
     && !has(PAID)) {
     return { ...result, intent: 'upi_arrival', amount: anyMoney[0].paise };
   }
@@ -645,6 +738,8 @@ export function parseUtterance(text, state) {
     const consumed = new Set();
     const lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
     const money = readMoney(tokens, tags, consumed);
+    // "sab hata do": everything is more than the last entry. Never delete one entry for it.
+    if (has(ALL_OF_IT) && !lines.length && !money.length) return result;
     result.intent = 'correct_last';
     result.correction = {
       lines,
@@ -658,7 +753,7 @@ export function parseUtterance(text, state) {
   const owes = has(UDHAAR) || has(BALANCE);
   if ((has(WHO) || has(PEOPLE) || has(QUESTION)) && has(TOP) && owes && !result.customer) return { ...result, intent: 'ask_top_debtor' };
   // "Kis kis ka udhaar baaki hai", "kiti grahakanche paise baki ahet", "Who owes money?"
-  if (owes && !result.customer && !hasItems && (has(WHO) || has(PEOPLE) || has(EVERYONE) || has(NAMES))) {
+  if (owes && !result.customer && !hasItems && (has(WHO) || has(PEOPLE) || has(EVERYONE) || has(NAMES) || has(GRAND_TOTAL))) {
     return { ...result, intent: 'ask_debtors' };
   }
   // "aaj ka profit kitna": the app knows sales, not profit (purchase costs are often missing).
@@ -769,6 +864,9 @@ export function parseUtterance(text, state) {
 
   // 4. A sale (items mentioned) or a quantity with no item ("ek kilo").
   const consumed = new Set();
+  if (disc?.span) consumed.add(disc.span);
+  // "kam kar do", "chhoot de do": this "do" is the verb (give), not the number two.
+  tokens.forEach((t, i) => { if (t.key === 'do' && ['kar', 'de', 'likh'].includes(tokens[i - 1]?.key) && tags[i]?.type === 'num') consumed.add(tags[i].span); });
   const lines = readLines(tokens, tags, state, consumed, { allowByAmount: true });
   if (lines.length) {
     result.intent = 'sale';
@@ -784,14 +882,38 @@ export function parseUtterance(text, state) {
       lines[0].priceSaid = true;
     }
     const left = money.filter((m) => m !== priceFor);
-    // "50 PhonePe se aur 40 cash": two ways of paying in one sale is not recorded yet.
-    const methods = left.map((m) => {
-      const near = [tokens[m.span.start - 1]?.key, tokens[m.span.end]?.key, tokens[m.span.end + 1]?.key, tokens[m.span.end + 2]?.key];
-      return near.some((k) => UPI.has(k)) ? 'upi' : near.some((k) => CASH.has(k)) ? 'cash' : 'any';
-    });
-    if (methods.includes('upi') && methods.includes('cash')) return { ...result, intent: 'unsupported', reason: 'split' };
     // "50 udhaar, baaki cash": the number said with udhaar is the udhaar; the rest was paid.
     const owedMoney = left.find((m) => UDHAAR.has(tokens[m.span.end]?.key) || (tags[m.span.end]?.type === 'money' && UDHAAR.has(tokens[m.span.end + 1]?.key)));
+    // "50 PhonePe se aur 40 cash", "50 UPI baaki cash": one sale paid two ways. Each amount belongs
+    // to the UPI or cash word right next to it ("cash 40" and "40 cash" both work).
+    const markers = tokens.map((t, i) => (UPI.has(t.key) ? { i, m: 'upi' } : CASH.has(t.key) ? { i, m: 'cash' } : null)).filter(Boolean);
+    if (!owedMoney && markers.some((x) => x.m === 'upi') && markers.some((x) => x.m === 'cash')) {
+      const markerFirst = markers[0].i < Math.min(...left.map((m) => m.span.start), Infinity);
+      const markerAt = (i) => markers.find((x) => x.i === i)?.m || null;
+      const skip = (i, step) => { let k = i; while (tokens[k] && PARTICLE.has(tokens[k].key)) k += step; return k; };
+      const kindOf = (m) => {
+        let after = m.span.end;
+        if (tags[after]?.type === 'money') after += 1;
+        const a = markerAt(skip(after, 1));
+        const b = markerAt(skip(m.span.start - 1, -1));
+        return a && b ? (markerFirst ? b : a) : a || b;
+      };
+      const kinds = left.map(kindOf);
+      const sum = (kind) => left.reduce((t, m, n) => t + (kinds[n] === kind ? m.paise : 0), 0);
+      const upi = sum('upi');
+      const cash = sum('cash');
+      if (kinds.every(Boolean) && (upi > 0 || cash > 0)) {
+        result.via = 'upi';
+        if (upi > 0 && cash > 0) { result.paidMode = 'amount'; result.paid = upi + cash; result.upiPaid = upi; }
+        else if (upi > 0) { result.paidMode = 'all'; result.upiPaid = upi; }
+        else { result.paidMode = 'all'; result.cashPaid = cash; }
+        if (disc && disc.paise == null) result.discountMode = 'ask';
+        if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
+        if (lines.some((l) => l.itemId === null)) result.missing.push('item');
+        if (lines.some((l) => l.itemId !== null && l.q === null && l.amount === null)) result.missing.push('quantity');
+        return result;
+      }
+    }
     if (owedMoney && (has(CASH) || has(UPI) || has(ALL) || keys.has('baaki') || keys.has('baki'))) {
       result.paidMode = 'except';
       result.udhaarAmount = owedMoney.paise;
@@ -802,7 +924,10 @@ export function parseUtterance(text, state) {
     }
     // "aadha diya" (paid half): a fraction is never a rupee amount. Ask how much was paid.
     const fractionPaid = left.some((m) => m.span.word && m.span.value < 1);
-    const paidMoney = fractionPaid ? null : left.find((m) => m.marked) || (left.length === 1 && (has(UDHAAR) || has(PAID)) ? left[0] : null);
+    // "chhoot de di, 40 hi liye": a discount with no amount and one number: they took only that much.
+    const toPaid = disc && disc.paise == null && left.length === 1;
+    const paidMoney = fractionPaid ? null : left.find((m) => m.marked) || (left.length === 1 && (has(UDHAAR) || has(PAID) || toPaid) ? left[0] : null);
+    if (disc && disc.paise == null) result.discountMode = toPaid && paidMoney ? 'toPaid' : 'ask';
     if (fractionPaid) {
       result.paidMode = null;
     } else if (paidMoney) {
@@ -910,7 +1035,7 @@ export function parseQuantityAnswer(text, item) {
 // "nahi, teen", "teen", "3 tha": only a number (and no/was words), nothing else.
 const BARE_FILLER = keySet(['tha', 'thi', 'the', 'hai', 'hain', 'ahe', 'aahe', 'hota', 'hoti', 'ji', 'bas', 'sirf', 'only']);
 export const saysPrice = (text) => tokenize(text).some((t) => PRICE.has(t.key));
-// "nahi, 10 rupaye kam", "discount do": a discount, which the app does not record by voice yet.
+// "nahi, 10 rupaye kam", "discount do": does the text mention a discount?
 export function saysDiscount(text) {
   const keys = tokenize(text).map((t) => t.key);
   return keys.some((k) => DISCOUNT.has(k)) || keys.some((k, i) => k === 'kam' && i > 0 && (MONEY.has(keys[i - 1]) || /^\d/.test(keys[i - 1]) || NUMBERS.has(keys[i - 1])));

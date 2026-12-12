@@ -63,12 +63,13 @@ test('zero rupees asks for the amount instead of crashing', () => {
   assert.match(talk(['Sunita ne 0 diye']).last, /कितने/);
 });
 
-test('returns and discounts are refused out loud, never saved as a sale or a payment', () => {
-  for (const line of ['Sunita ne do kilo cheeni wapas ki', 'customer returned one packet of oil', 'Sunita ne ek tel ka packet liya, 20 rupaye discount, cash']) {
-    const t = talk([line, 'haan']);
-    assert.equal(t.state.entries.length, fresh().entries.length, line);
-    assert.equal(t.pending, null, line);
-  }
+test('a return is never saved as a sale or a payment, and a discount is never money paid', () => {
+  const ret = talk(['Sunita ne do kilo cheeni wapas ki', 'haan']);
+  assert.equal(ret.state.entries.length, fresh().entries.length, 'the refund question comes first');
+  assert.match(ret.said[0], /उधार से घटाऊँ/);
+  const t = talk(['Sunita ne ek tel ka packet liya, 20 rupaye discount, cash', 'haan']);
+  const e = t.state.entries.at(-1);
+  assert.deepEqual([e.type, e.subtotal, e.discount, e.total, e.paid, e.udhaar], ['sale', 25000, 2000, 23000, 23000, 0]);
 });
 
 test('"aadha diya" asks how much was paid instead of saving 50 paise', () => {
@@ -160,9 +161,10 @@ test('udhaar added by voice shows in the entry list and in today\'s new udhaar',
 
 test('re-run findings: discount while fixing a card, English "sold", "whose payment did not come"', () => {
   const t = talk(['Sunita ne do packet namak liya udhaar', 'nahi, 10 rupaye kam', 'haan']);
-  assert.match(t.said[1], /छूट/);
+  assert.match(t.said[1], /छूट 10/);
   assert.match(t.last, /लिख दिया/);
-  assert.match(t.state.entries.at(-1).paid === 0 ? 'ok' : 'paid set', /ok/, 'the discount was not saved as money paid');
+  const e = t.state.entries.at(-1);
+  assert.deepEqual([e.subtotal, e.discount, e.total, e.paid, e.udhaar], [5000, 1000, 4000, 0, 4000], 'the discount lowers the bill, it is not money paid');
   assert.match(talk(['Sold two Maggi to Vikas, UPI'], fresh(), 'en').last, /Maggi 2 packet/);
   assert.match(talk(['Sold 3 packets of biscuits to Vikas for cash'], fresh(), 'en').last, /Biscuit 3 packet/);
   assert.doesNotMatch(talk(['whose payment did not come'], fresh(), 'en').last, /didn't catch/);
@@ -182,8 +184,9 @@ test('mentor re-score findings: "mile" is not milk, "pichhle hafte" is not a cor
 test('Neon re-score findings: split tender, "50 udhaar baaki cash", per-customer undo, yesterday/week, profit', () => {
   assert.match(talk(['Sunita ne 2 kilo cheeni li, 50 udhaar baaki cash']).last, /कुल 90, 40 मिले, 50 उधार/);
   const split = talk(['Ramesh Gupta ko 2 kilo cheeni di, 50 PhonePe se aur 40 cash', 'haan']);
-  assert.match(split.said[0], /UPI और नकद/);
-  assert.equal(split.state.entries.length, fresh().entries.length);
+  assert.match(split.said[0], /UPI 50, नकद 40/);
+  const se = split.state.entries.at(-1);
+  assert.deepEqual([se.via, se.upiPaid, se.paid, se.udhaar], ['upi', 5000, 9000, 0]);
   // Meena's payment is the last entry; "Sunita ka pichla udhaar hata do" must find Sunita's.
   const s = fresh();
   const t = talk(['Sunita ka 50 rupaye udhaar likh do', 'haan', 'Meena ne 50 diye', 'haan', 'Sunita ka pichla udhaar hata do'], s);

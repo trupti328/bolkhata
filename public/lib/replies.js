@@ -9,9 +9,16 @@ const paidPart = {
   en: ({ total, paid, udhaar, raw }) => (raw.udhaar === 0 ? `total ₹${total}, fully paid` : raw.paid === 0 ? `total ₹${total}, all on udhaar` : `total ₹${total}, paid ₹${paid}, ₹${udhaar} on udhaar`),
 };
 
+// The bill before a discount: "बिल 100, छूट 10, ". Empty when there is no discount.
+const billPart = {
+  hi: (d) => (d.raw.discount ? `बिल ${d.subtotal}, छूट ${d.discount}, ` : ''),
+  mr: (d) => (d.raw.discount ? `बिल ${d.subtotal}, सूट ${d.discount}, ` : ''),
+  en: (d) => (d.raw.discount ? `bill ₹${d.subtotal}, discount ₹${d.discount}, ` : ''),
+};
+
 export const REPLIES = {
   hi: {
-    sale: (d) => `${d.newName ? `${d.newName} नए ग्राहक हैं, उनका खाता खोलूँगा। ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}। ${paidPart.hi(d)}${d.cash ? ' (नकद)' : d.upi ? ' (UPI)' : ''}।`,
+    sale: (d) => `${d.newName ? `${d.newName} नए ग्राहक हैं, उनका खाता खोलूँगा। ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}। ${billPart.hi(d)}${paidPart.hi(d)}${d.cash ? ' (नकद)' : d.split ? ` (UPI ${d.split.upi}, नकद ${d.split.cash})` : d.upi ? ' (UPI)' : ''}।`,
     payment: (d) => (d.advance
       ? `${d.name} ने ${d.amount} दिए। उनका ${d.owed} ही बाकी था, ${d.advance} एडवांस रहेगा।`
       : `${d.name} ने ${d.amount} दिए। अब ${d.after} बाकी रहेगा।`),
@@ -22,11 +29,17 @@ export const REPLIES = {
     saved: 'लिख दिया।',
     paymentArrived: (name, amt) => (name ? `${name} के ${amt} रुपये आ गए।` : `${amt} रुपये आ गए।`),
     paymentNoSale: (amt) => `${amt} रुपये आए।`,
-    noReturns: 'सामान वापसी अभी आवाज़ से नहीं लिखता। गलत एंट्री हो तो बोलिए "पिछला गलत है"।',
-    noDiscount: 'छूट अभी आवाज़ से नहीं लिखता। जितने पैसे मिले वो बोलिए, जैसे "सुनीता ने 230 दिए"।',
+    noReturns: 'सामान वापसी बोलिए सामान के साथ, जैसे "सुनीता ने 1 किलो चावल वापस किया"।',
+    noDiscount: 'छूट सिर्फ़ बिक्री पर लगती है। बोलिए जैसे "सुनीता ने 2 किलो चावल लिया, 10 रुपये कम"।',
+    returnBack: (d) => (d.refund === 'udhaar'
+      ? (d.advance ? `${d.name}: ${d.lines} वापस, ${d.amount} रुपये। उनका ${d.owed} ही बाकी था, ${d.advance} एडवांस रहेगा।` : `${d.name}: ${d.lines} वापस, ${d.amount} रुपये। उधार से घटाकर अब ${d.after} बाकी रहेगा।`)
+      : `${d.name ? `${d.name}: ` : ''}${d.lines} वापस, ${d.amount} रुपये नकद लौटाए। माल स्टॉक में जुड़ेगा।`),
+    returnSaved: (refund, name, bal, amount) => (refund === 'udhaar' ? `लिख दिया। ${name} का अब ${bal} बाकी है। माल स्टॉक में जुड़ गया।` : `लिख दिया। ${amount} रुपये नकद लौटाए। माल स्टॉक में जुड़ गया।`),
+    askRefund: 'उधार से घटाऊँ या पैसे लौटाए?',
+    askDiscount: 'कितने रुपये की छूट?',
+    discountTooMuch: (discount, subtotal) => `छूट ${discount} है, पर बिल ${subtotal} का है। कितनी छूट?`,
     help: 'बोलिए जैसे: "रमेश ने दो मैगी ली, UPI से", "सुनीता ने 100 दिए", "सुनीता का कितना बाकी है?", "किसका पैसा नहीं आया?"',
     walkIn: 'नकद ग्राहक',
-    noSplit: 'UPI और नकद, दोनों एक एंट्री में अभी नहीं लिखता। पहले बिक्री UPI वाले पैसों के साथ बोलिए, फिर अलग से "40 नकद दिए"।',
     noProfit: 'मुनाफ़ा अभी नहीं बता सकता, क्योंकि हर सामान की खरीद का दाम नहीं लिखा है। आज की बिक्री पूछिए: "आज कितना बेचा?"',
     period: (p, sales, n, udhaar) => `${p === 'week' ? 'पिछले 7 दिन' : 'कल'} ${sales} रुपये की बिक्री हुई, ${n} बिक्री, ${udhaar} उधार में गए।`,
     aiHeard: 'AI से समझा, जाँच लीजिए:',
@@ -44,6 +57,7 @@ export const REPLIES = {
     whatToFix: 'क्या बदलना है? बताइए, या "रद्द" बोलिए।',
     askYesNo: 'सही है? हाँ या नहीं बोलिए।',
     notUnderstood: 'समझ नहीं आया, फिर से बोलिए।',
+    tooBig: 'इतनी बड़ी रकम मैं नहीं लिखता। ठीक से फिर बोलिए।',
     oneAtATime: (names) => `इसमें ${names.join(' और ')} के नाम आए। एक-एक करके बोलिए।`,
     askWhich: (names) => `${names.join(' या ')}?`,
     askQuantity: (item, unit) => (unit ? `${item} कितने ${unit}?` : `${item}, कितना?`),
@@ -87,7 +101,7 @@ export const REPLIES = {
     keepUnsaved: 'एंट्री स्क्रीन पर रखी है, अभी लिखी नहीं।',
   },
   mr: {
-    sale: (d) => `${d.newName ? `${d.newName} नवीन ग्राहक आहेत, त्यांचे खाते उघडतो. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${paidPart.mr(d)}${d.cash ? ' (रोख)' : d.upi ? ' (UPI)' : ''}.`,
+    sale: (d) => `${d.newName ? `${d.newName} नवीन ग्राहक आहेत, त्यांचे खाते उघडतो. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${billPart.mr(d)}${paidPart.mr(d)}${d.cash ? ' (रोख)' : d.split ? ` (UPI ${d.split.upi}, रोख ${d.split.cash})` : d.upi ? ' (UPI)' : ''}.`,
     payment: (d) => (d.advance
       ? `${d.name} यांनी ${d.amount} दिले. त्यांचे फक्त ${d.owed} बाकी होते, ${d.advance} आगाऊ राहील.`
       : `${d.name} यांनी ${d.amount} दिले. आता ${d.after} बाकी राहील.`),
@@ -98,11 +112,17 @@ export const REPLIES = {
     saved: 'लिहिले.',
     paymentArrived: (name, amt) => (name ? `${name} यांचे ${amt} रुपये आले.` : `${amt} रुपये आले.`),
     paymentNoSale: (amt) => `${amt} रुपये आले.`,
-    noReturns: 'माल परत अजून आवाजाने लिहित नाही. चुकीची नोंद असेल तर सांगा "मागचं चुकलं".',
-    noDiscount: 'सूट अजून आवाजाने लिहित नाही. जितके पैसे मिळाले ते सांगा, जसे "सुनीताने 230 दिले".',
+    noReturns: 'माल परत सामानासह सांगा, जसे "सुनीताने 1 किलो तांदूळ परत केला".',
+    noDiscount: 'सूट फक्त विक्रीवर लागते. असं सांगा "सुनीताने 2 किलो तांदूळ घेतला, 10 रुपये कमी".',
+    returnBack: (d) => (d.refund === 'udhaar'
+      ? (d.advance ? `${d.name}: ${d.lines} परत, ${d.amount} रुपये. त्यांचे फक्त ${d.owed} बाकी होते, ${d.advance} आगाऊ राहील.` : `${d.name}: ${d.lines} परत, ${d.amount} रुपये. उधारीतून कमी करून आता ${d.after} बाकी राहील.`)
+      : `${d.name ? `${d.name}: ` : ''}${d.lines} परत, ${d.amount} रुपये रोख परत दिले. माल स्टॉकमध्ये जमा होईल.`),
+    returnSaved: (refund, name, bal, amount) => (refund === 'udhaar' ? `लिहिले. ${name} यांचे आता ${bal} बाकी आहेत. माल स्टॉकमध्ये जमा झाला.` : `लिहिले. ${amount} रुपये रोख परत दिले. माल स्टॉकमध्ये जमा झाला.`),
+    askRefund: 'उधारीतून कमी करू की पैसे परत दिले?',
+    askDiscount: 'किती रुपये सूट?',
+    discountTooMuch: (discount, subtotal) => `सूट ${discount} आहे, पण बिल ${subtotal} चे आहे. किती सूट?`,
     help: 'असं सांगा: "रमेशने दोन मॅगी घेतल्या, UPI ने", "सुनीताने 100 दिले", "सुनीताचे किती बाकी?", "कोणाचे पैसे आले नाहीत?"',
     walkIn: 'रोख ग्राहक',
-    noSplit: 'UPI आणि रोख, दोन्ही एका नोंदीत अजून लिहित नाही. आधी विक्री UPI च्या पैशांसह सांगा, मग वेगळे "40 रोख दिले".',
     noProfit: 'नफा अजून सांगू शकत नाही, कारण प्रत्येक मालाची खरेदी किंमत लिहिलेली नाही. आजची विक्री विचारा: "आज किती विकले?"',
     period: (p, sales, n, udhaar) => `${p === 'week' ? 'मागच्या 7 दिवसांत' : 'काल'} ${sales} रुपयांची विक्री झाली, ${n} विक्री, ${udhaar} उधारीत गेले.`,
     aiHeard: 'AI ने समजले, तपासा:',
@@ -120,6 +140,7 @@ export const REPLIES = {
     whatToFix: 'काय बदलायचे? सांगा, किंवा "रद्द" म्हणा.',
     askYesNo: 'बरोबर आहे का? हो किंवा नाही म्हणा.',
     notUnderstood: 'समजले नाही, पुन्हा सांगा.',
+    tooBig: 'एवढी मोठी रक्कम मी लिहीत नाही. नीट पुन्हा सांगा.',
     oneAtATime: (names) => `यात ${names.join(' आणि ')} यांची नावे आली. एकेक करून सांगा.`,
     askWhich: (names) => `${names.join(' की ')}?`,
     askQuantity: (item, unit) => (unit ? `${item} किती ${unit}?` : `${item} किती?`),
@@ -163,7 +184,7 @@ export const REPLIES = {
     keepUnsaved: 'नोंद स्क्रीनवर ठेवली आहे, अजून लिहिली नाही.',
   },
   en: {
-    sale: (d) => `${d.newName ? `${d.newName} is a new customer; I'll open an account. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${paidPart.en(d)}${d.cash ? ' (cash)' : d.upi ? ' (UPI)' : ''}.`,
+    sale: (d) => `${d.newName ? `${d.newName} is a new customer; I'll open an account. ` : ''}${d.name ? `${d.name}: ` : ''}${d.lines}. ${billPart.en(d)}${paidPart.en(d)}${d.cash ? ' (cash)' : d.split ? ` (UPI ${d.split.upi}, cash ${d.split.cash})` : d.upi ? ' (UPI)' : ''}.`,
     payment: (d) => (d.advance
       ? `${d.name} paid ₹${d.amount}. Only ₹${d.owed} was owed, so ₹${d.advance} stays as advance.`
       : `${d.name} paid ₹${d.amount}. ₹${d.after} will be left to pay.`),
@@ -174,11 +195,17 @@ export const REPLIES = {
     saved: 'Saved.',
     paymentArrived: (name, amt) => (name ? `${name}'s ₹${amt} has arrived.` : `₹${amt} has arrived.`),
     paymentNoSale: (amt) => `₹${amt} came in.`,
-    noReturns: "I can't record returns by voice yet. If an entry was wrong, say \"the last one was wrong\".",
-    noDiscount: "I can't record a discount by voice yet. Say how much was paid, like \"Sunita paid 230\".",
+    noReturns: 'Say a return with the goods, like "Sunita returned 1 kg rice".',
+    noDiscount: 'A discount goes with a sale. Say it like "Sunita took 2 kg rice, 10 rupees off".',
+    returnBack: (d) => (d.refund === 'udhaar'
+      ? (d.advance ? `${d.name}: ${d.lines} returned, ₹${d.amount}. They owed only ₹${d.owed}, so ₹${d.advance} stays as advance.` : `${d.name}: ${d.lines} returned, ₹${d.amount}. Taken off udhaar, ₹${d.after} will be left.`)
+      : `${d.name ? `${d.name}: ` : ''}${d.lines} returned, ₹${d.amount} given back in cash. Goods go back to stock.`),
+    returnSaved: (refund, name, bal, amount) => (refund === 'udhaar' ? `Saved. ${name} now owes ₹${bal}. Goods are back in stock.` : `Saved. ₹${amount} given back in cash. Goods are back in stock.`),
+    askRefund: 'Take it off udhaar, or was cash given back?',
+    askDiscount: 'How much discount?',
+    discountTooMuch: (discount, subtotal) => `Discount ₹${discount} is more than the bill ₹${subtotal}. How much discount?`,
     help: 'Try: "Ramesh bought two Maggi, UPI", "Sunita paid 100", "How much does Sunita owe?", "Whose payment did not come?"',
     walkIn: 'walk-in',
-    noSplit: "I can't record UPI and cash in one entry yet. Say the sale with the UPI amount, then \"paid 40 cash\" separately.",
     noProfit: "I can't tell profit yet: not every item has a purchase price. Ask for today's sales instead.",
     period: (p, sales, n, udhaar) => `${p === 'week' ? 'In the last 7 days' : 'Yesterday'}: ₹${sales} in sales, ${n} sales, ₹${udhaar} on udhaar.`,
     aiHeard: 'Understood with AI, please check:',
@@ -196,6 +223,7 @@ export const REPLIES = {
     whatToFix: 'What should change? Say it, or say "cancel".',
     askYesNo: 'Is it correct? Say yes or no.',
     notUnderstood: "Sorry, I didn't catch that. Please say it again.",
+    tooBig: "I don't write an amount that big. Please say it again.",
     oneAtATime: (names) => `I heard ${names.join(' and ')}. Please say one person at a time.`,
     askWhich: (names) => `${names.join(' or ')}?`,
     askQuantity: (item) => `How much ${item}?`,

@@ -37,13 +37,13 @@ export function bankCheck(state, smsText = '', { now = new Date() } = {}) {
 }
 
 // A missing UPI sale: the same goods, now on the customer's udhaar (a correction,
-// so the old entry stays visible). A missing UPI payment is reversed: the udhaar it
+// so the old entry stays visible; the cash part of a split sale stays paid). A missing UPI payment is reversed: the udhaar it
 // cleared comes back. A walk-in sale has no account: needs_customer.
 export function moveToUdhaar(state, entryId, { now = new Date(), heard = '' } = {}) {
   const e = L.findEntry(state, entryId);
   if (!e || statusOf(state, entryId) !== 'missing') throw new L.LedgerError('not_missing', entryId);
   if (!e.customerId) throw new L.LedgerError('needs_customer', entryId);
   if (e.type === 'payment') return L.reverse(state, entryId, { now, heard });
-  const draft = { ...L.quoteSaleAt(e, 0) };
+  const draft = { ...L.quoteSaleAt(e, e.paid - L.upiOf(e)) };
   return L.correct(state, entryId, draft, { now, heard });
 }

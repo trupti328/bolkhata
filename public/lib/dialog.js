@@ -9,7 +9,7 @@
 // `req` is everything known so far about the entry. Nothing is saved until "haan".
 
 import * as L from './ledger.js';
-import { parseUtterance, isBareNumber, saysPrice, saysDiscount, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone, localFormOf } from './parser.js';
+import { parseUtterance, isBareNumber, saysPrice, parseDiscount, parseRefundAnswer, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone, localFormOf } from './parser.js';
 import { tokenize, phoneticKey, tidyName } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL, dateOf, daysUntil } from './format.js';
@@ -23,6 +23,9 @@ const COMMON_BY_KEY = new Map(KNOWN_ITEMS.map((c) => [c.key, c]));
 const askQuantity = (R, item, lang) => R.askQuantity(itemName(item, lang), UNIT_LABEL[item?.unit]?.[lang]);
 
 export const MAX_QUESTIONS = 2;
+// No single entry in a kirana is worth more than this (10 lakh rupees, in paise). A bigger
+// number is a misheard digit string ("100000000"), never something to save.
+export const MAX_ENTRY = 100_000_000;
 const CANCEL = new Set(['cancel', 'radd', 'rehne', 'rahne', 'chhodo', 'chodo', 'chod', 'band', 'stop', 'jaane'].map(phoneticKey));
 const DIMENSION = { kg: 'mass', g: 'mass', litre: 'volume', ml: 'volume', piece: 'count', dozen: 'count', packet: 'count' };
 
@@ -52,7 +55,8 @@ export function respond(state, pending, text, { now = new Date(), lang = 'hi', l
     const fresh = parseUtterance(heard, state);
     const fresher = ['udhaar_add', 'bank_check', 'help', 'unsupported', 'upi_arrival', 'ask_unpaid_upi', 'ask_upi'].includes(fresh.intent)
       || (fresh.intent.startsWith('ask_') && fresh.intent !== 'ask_price')
-      || (fresh.intent === 'sale' && pending.req.intent !== 'sale' && fresh.lines.length > 0);
+      || (fresh.intent === 'sale' && pending.req.intent !== 'sale' && fresh.lines.length > 0 && (pending.req.intent !== 'return' || fresh.lines.some((l) => l.itemId)))
+      || (fresh.intent === 'return' && pending.req.intent !== 'return');
     if (fresher) return respond(state, null, heard, { now, lang, lock });
   }
   const R = replies(pending.req.lang);
@@ -72,16 +76,18 @@ export function respondParsed(state, heard, p, { now = new Date(), lang = 'hi' }
 
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
-  const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang };
+  const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang,
+    discount: p.discount ?? null, discountMode: p.discountMode ?? null, upiPaid: p.upiPaid ?? null, cashPaid: p.cashPaid ?? null, refund: p.refund ?? null };
 
   // Two people in one sentence: never put one person's goods or money on another.
-  if (p.multiple && (p.intent === 'sale' || p.intent === 'payment')) {
+  if (p.multiple && (p.intent === 'sale' || p.intent === 'payment' || p.intent === 'return')) {
     const names = p.multiple.map((m) => (m.ids.length === 1 ? nameOf(state, m.ids[0], lang) : nameOf(state, m.ids[0], lang).split(' ')[0]));
     return result(state, null, R.oneAtATime(names));
   }
 
   switch (p.intent) {
     case 'sale':
+    case 'return':
     case 'udhaar_add':
     case 'payment':
     case 'stock_in':
@@ -126,7 +132,7 @@ function start(state, heard, now, lang, p) {
       return result(state, null, said.join(' '), { show: { view: 'stock' } });
     }
     case 'unsupported':
-      return result(state, null, { return: R.noReturns, discount: R.noDiscount, split: R.noSplit, profit: R.noProfit }[p.reason] || R.notUnderstood);
+      return result(state, null, { return: R.noReturns, profit: R.noProfit }[p.reason] || R.notUnderstood);
     case 'help':
       return result(state, null, R.help);
     case 'bank_check':
@@ -141,6 +147,7 @@ function start(state, heard, now, lang, p) {
       return result(state, null, R.unpaidUpi(stuck.length, list), { show: { view: 'home' } });
     }
     case 'upi_arrival': {
+      if (!(p.amount > 0) || p.amount > MAX_ENTRY) return result(state, null, R.tooBig);
       const out = addArrival(state, { amount: p.amount, source: 'voice' }, { now });
       const who = out.matched?.customerId ? nameOf(out.state, out.matched.customerId, lang) : '';
       return result(out.state, null, out.matched ? R.paymentArrived(who, money(p.amount)) : R.paymentNoSale(money(p.amount)), { saved: out.entry });
@@ -211,7 +218,7 @@ function debtorsAnswer(state, lang) {
 function stats(state, now) {
   const s = L.dayStats(state, now);
   const t = reconcile(state).totals;
-  return { ...s, sales: money(s.sales), cash: money(s.cash), newUdhaar: money(s.newUdhaar), upi: money(s.upi || 0),
+  return { ...s, returns: money(s.returns || 0), sales: money(s.sales), cash: money(s.cash), newUdhaar: money(s.newUdhaar), upi: money(s.upi || 0),
     upiOk: money(t.verifiedAmount), upiStuck: money(t.waitingAmount + t.missingAmount), hasUpi: (s.upi || 0) > 0 };
 }
 
@@ -255,7 +262,9 @@ function advance(state, req, questions, now) {
     return result(state, null, R.balance(nameOf(state, id, req.lang), rupees(L.balanceOf(state, id))), { show: { view: 'customers', customerId: id } });
   }
 
-  if (req.intent === 'sale') {
+  if (req.intent === 'return' && req.customer?.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
+
+  if (req.intent === 'sale' || req.intent === 'return') {
     const orphan = req.lines.findIndex(isOrphan);
     if (orphan >= 0) {
       if (req.lines[orphan].spoken) {
@@ -266,6 +275,15 @@ function advance(state, req, questions, now) {
     }
     const noQty = req.lines.findIndex((l) => l.q == null && l.amount == null);
     if (noQty >= 0) return ask('quantity', askQuantity(R, itemOf(state, req.lines[noQty].itemId), req.lang), { lineIndex: noQty });
+  }
+  if (req.intent === 'return') {
+    // Money back needs a way: off udhaar, or in cash. A walk-in has no udhaar, so it is cash.
+    if (!req.refund) {
+      if (!req.customer) req = { ...req, refund: 'cash' };
+      else return ask('refund', R.askRefund);
+    }
+  } else if (req.intent === 'sale') {
+    if (req.discountMode === 'ask' && !req.discount) return ask('discount', R.askDiscount);
     if (!req.paidMode) {
       // Udhaar needs a name. With no customer named, the sale can only be cash.
       if (!req.customer) req = { ...req, paidMode: 'all', cash: true };
@@ -302,8 +320,14 @@ function advance(state, req, questions, now) {
   } catch (err) {
     if (err.code === 'paid_more_than_total') return ask('paid', R.paidTooMuch(money(err.detail.paid), money(err.detail.total)));
     if (err.code === 'udhaar_needs_customer') return ask('customer', R.askUdhaarName);
+    if (err.code === 'discount_too_big') return ask('discount', R.discountTooMuch(money(err.detail.discount), money(err.detail.subtotal)));
+    if (err.code === 'discount_unknown') return ask('discount', R.askDiscount);
+    // Any other refusal from the books (a 0 or an impossible amount): say so, never crash.
+    if (err instanceof L.LedgerError) return result(state, null, R.notUnderstood);
     throw err;
   }
+  req = built.req || req;
+  if ([built.draft.total, built.draft.amount, built.draft.cost, built.draft.paid, built.draft.subtotal].some((v) => v > MAX_ENTRY)) return result(state, null, R.tooBig);
   // A shelf count that matches the app: nothing to save.
   if (built.draft.type === 'stock_adjust' && built.draft.q === 0) {
     const item = itemOf(state, built.draft.itemId);
@@ -337,10 +361,27 @@ export function buildDraft(state, req) {
     // A price said for the goods ("ek kilo atta 40 rupaye mein") sets that line's rate.
     const lines = reqLines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount }
       : l.priceSaid && l.amount ? { itemId: l.itemId, q: l.q, unitPrice: Math.round((l.amount * L.Q) / l.q) } : { itemId: l.itemId, q: l.q }));
-    let paid = req.paidMode === 'all' ? 'all' : req.paidMode === 'none' ? 0 : req.paid;
-    // "50 udhaar, baaki cash": paid = the bill minus what goes on udhaar.
-    if (req.paidMode === 'except') paid = Math.max(L.quoteSale(s, { customerId, lines, paid: 0 }).total - req.udhaarAmount, 0);
-    return { state: s, draft: L.quoteSale(s, { customerId, lines, paid, via: req.via }) };
+    let r = req;
+    const subtotal = L.priceSale(s, lines).subtotal;
+    // "chhoot de di, 40 hi liye": the discount is what is left of the bill after the 40.
+    if (r.discountMode === 'toPaid') {
+      if (!(r.paidMode === 'amount' && r.paid < subtotal)) throw new L.LedgerError('discount_unknown');
+      r = { ...r, discount: subtotal - r.paid, discountMode: null, paidMode: 'all', paid: null };
+    }
+    const discount = r.discount || 0;
+    const net = subtotal - discount;
+    // "40 cash, baaki UPI": the UPI part is whatever the cash did not cover.
+    if (r.cashPaid != null) r = { ...r, upiPaid: Math.max(net - r.cashPaid, 0), cashPaid: null, paidMode: 'all' };
+    let paid = r.paidMode === 'all' ? 'all' : r.paidMode === 'none' ? 0 : r.paid;
+    // "50 udhaar, baaki cash": paid = the bill (after any discount) minus what goes on udhaar.
+    if (r.paidMode === 'except') paid = Math.max(net - r.udhaarAmount, 0);
+    let upiPaid = r.upiPaid;
+    if (upiPaid != null && (paid === 'all' || paid === net) && upiPaid > net) upiPaid = net; // "rest cash": never more than the bill
+    return { state: s, req: r, draft: L.quoteSale(s, { customerId, lines, paid, via: r.via, discount, upiPaid }) };
+  }
+  if (req.intent === 'return') {
+    const lines = reqLines.map((l) => ({ itemId: l.itemId, q: l.q }));
+    return { state: s, draft: L.quoteReturn(s, { customerId, lines, amount: req.amount, refund: req.refund }) };
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount, via: req.via }) };
   if (req.intent === 'udhaar_add') return { state: s, draft: L.quoteUdhaar(s, { customerId, amount: req.amount }) };
@@ -387,9 +428,18 @@ function readBackBody(s, req, draft) {
       newName: req.customer?.status === 'new' ? spokenName(req.customer, req.lang) : '',
       lines: lineText(s, draft.lines, req.lang),
       total: money(draft.total), paid: money(draft.paid), udhaar: money(draft.udhaar),
-      raw: { paid: draft.paid, udhaar: draft.udhaar },
-      cash: !draft.customerId && req.via !== 'upi',
+      subtotal: money(draft.subtotal), discount: money(draft.discount || 0),
+      split: draft.upiPaid > 0 && draft.upiPaid < draft.paid ? { upi: money(draft.upiPaid), cash: money(draft.paid - draft.upiPaid) } : null,
+      raw: { paid: draft.paid, udhaar: draft.udhaar, discount: draft.discount || 0 },
+      cash: !draft.customerId && req.via !== 'upi' && !draft.upiPaid,
       upi: req.via === 'upi',
+    });
+  }
+  if (draft.type === 'return') {
+    const owed = draft.customerId ? L.balanceOf(s, draft.customerId) : 0;
+    return R.returnBack({
+      name: draft.customerId ? nameOf(s, draft.customerId, req.lang) : '', lines: lineText(s, draft.lines, req.lang), amount: money(draft.amount), refund: draft.refund,
+      after: money(owed - draft.amount), owed: money(Math.max(owed, 0)), advance: draft.advance ? money(draft.advance) : '',
     });
   }
   if (draft.type === 'payment') {
@@ -468,6 +518,13 @@ function answer(state, pending, heard, now) {
     if (a === 'all') next = { ...req, paidMode: 'all' };
     else if (a === 0) next = { ...req, paidMode: 'none', paid: 0 };
     else if (typeof a === 'number') next = { ...req, paidMode: 'amount', paid: a };
+  } else if (slot === 'discount') {
+    const a = parseAmountAnswer(heard);
+    if (typeof a === 'number' && a > 0) next = { ...req, discount: a, discountMode: null };
+    else if (a === 0) next = { ...req, discount: null, discountMode: null };
+  } else if (slot === 'refund') {
+    const refund = parseRefundAnswer(heard);
+    if (refund) next = { ...req, refund };
   } else if (slot === 'amount') {
     const a = parseAmountAnswer(heard);
     if (typeof a === 'number' && a > 0) next = { ...req, amount: a };
@@ -510,8 +567,12 @@ function confirmTurn(state, pending, heard, now) {
     return commit(state, pending, now);
   }
 
-  // A discount said while fixing the card: refuse it here too, never record it as money paid.
-  if (saysDiscount(heard)) return result(state, pending, R.noDiscount);
+  // A discount said while a card waits goes on the card, never into money paid.
+  const disc = parseDiscount(heard, state);
+  if (disc.said) {
+    if (pending.req.intent !== 'sale') return result(state, pending, R.noDiscount);
+    return advance(state, disc.paise > 0 ? { ...pending.req, discount: disc.paise, discountMode: null } : { ...pending.req, discountMode: 'ask' }, 0, now);
+  }
   if (pending.req.intent !== 'remove') {
     const fixed = applyDetails(state, pending.req, heard);
     if (fixed.req) return advance(state, fixed.req, 0, now);
@@ -540,7 +601,7 @@ export function applyDetails(state, req, text) {
   }
   // "nahi, teen" on a one-item sale: the number is the quantity, in that item's unit.
   // Money is said with a money word ("300 diye", "300 rupaye").
-  if (bareNumber != null && bareNumber <= 5000 && isBareNumber(text) && req.intent === 'sale' && (req.lines || []).length === 1 && !p.paidMode) {
+  if (bareNumber != null && bareNumber <= 5000 && isBareNumber(text) && (req.intent === 'sale' || req.intent === 'return') && (req.lines || []).length === 1 && !p.paidMode) {
     const item = itemOf(state, req.lines[0].itemId);
     if (item) {
       return { req: { ...req, lines: [{ ...req.lines[0], q: toQuantity(bareNumber / 100, null, item), amount: null, priceSaid: false }] } };
@@ -554,15 +615,20 @@ export function applyDetails(state, req, text) {
   // "nahi, cash", "udhaar likho", "UPI se": how it was paid.
   if (req.intent === 'sale' && !lines.length && amount == null && !p.customer) {
     const keys = tokenize(text).map((t) => t.key);
-    const any = (words) => words.map(phoneticKey).some((w) => keys.includes(w));
-    if (any(['upi', 'gpay', 'phonepe', 'paytm', 'online', 'scan'])) return { req: { ...req, paidMode: 'all', paid: null, via: 'upi' } };
-    if (any(['cash', 'nagad', 'nakad', 'rokh'])) return { req: { ...req, paidMode: 'all', paid: null, via: null } };
-    if (any(['udhaar', 'udhar', 'udhari', 'khata', 'khate', 'baad', 'nantar', 'later'])) return { req: { ...req, paidMode: 'none', paid: 0, via: null } };
+    const any = (words) => words.map((w) => tokenize(w)[0].key).some((w) => keys.includes(w));
+    if (any(['upi', 'gpay', 'phonepe', 'paytm', 'online', 'scan', 'यूपीआई', 'जीपे', 'फोनपे', 'पेटीएम', 'ऑनलाइन'])) return { req: { ...req, paidMode: 'all', paid: null, via: 'upi' } };
+    if (any(['cash', 'nagad', 'nakad', 'rokh', 'कैश'])) return { req: { ...req, paidMode: 'all', paid: null, via: null } };
+    if (any(['udhaar', 'udhar', 'udhari', 'khata', 'khate', 'baad', 'nantar', 'later', 'क्रेडिट'])) return { req: { ...req, paidMode: 'none', paid: 0, via: null } };
+  }
+  // "nahi, udhaar se", "cash do": how a return is refunded.
+  if (req.intent === 'return' && !lines.length && amount == null && !p.customer) {
+    const refund = parseRefundAnswer(text);
+    if (refund) return { req: { ...req, refund } };
   }
   // "nahi, Mehta", "Sunita ke naam", "Mehta ne liya": the entry is for someone else.
   // Chrome can hear one name as another (मेहता as मीना), so the name must be fixable by voice.
   let customer = null;
-  if (req.intent === 'sale' || req.intent === 'payment') {
+  if (req.intent === 'sale' || req.intent === 'payment' || req.intent === 'return') {
     const fresh = p.customer ? null : isNewName(text);
     customer = p.customer ?? (fresh ? { status: 'new', ...fresh } : null);
   }
@@ -587,7 +653,7 @@ export function applyDetails(state, req, text) {
     if (req.intent === 'sale') next = amount === 0 ? { ...next, paidMode: 'none', paid: 0 } : { ...next, paidMode: 'amount', paid: amount };
     else if (req.intent === 'payment') next.amount = amount;
     else if (req.intent === 'stock_in') next.cost = amount;
-    else if (req.intent === 'set_price') next.amount = amount;
+    else if (req.intent === 'set_price' || req.intent === 'return') next.amount = amount;
   }
   return { req: next };
 }
@@ -598,8 +664,9 @@ function entryToReq(state, e) {
   const customer = e.customerId ? { status: 'matched', id: e.customerId } : null;
   if (e.type === 'sale') {
     const paidMode = e.udhaar === 0 ? 'all' : e.paid === 0 ? 'none' : 'amount';
-    return { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), paidMode, paid: e.paid, via: e.via };
+    return { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), paidMode, paid: e.paid, via: e.via, discount: e.discount ?? null, upiPaid: e.upiPaid ?? null };
   }
+  if (e.type === 'return') return { intent: 'return', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), amount: e.amount, refund: e.refund };
   if (e.type === 'payment') return { intent: 'payment', customer, amount: e.amount, lines: [], via: e.via };
   if (e.type === 'opening_balance') return { intent: 'udhaar_add', customer, amount: e.amount, lines: [] };
   return { intent: 'stock_in', customer: null, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: e.cost };
@@ -609,6 +676,7 @@ export function summarise(state, entry, lang) {
   const who = entry.customerId ? nameOf(state, entry.customerId, lang) : '';
   if (entry.type === 'payment' || entry.type === 'opening_balance') return `${who}, ${money(entry.amount)}`;
   const what = lineText(state, entry.lines, lang);
+  if (entry.type === 'return') return `${who ? `${who}, ` : ''}${what}, ${money(entry.amount)}`;
   return entry.type === 'sale' ? `${who ? `${who}, ` : ''}${what}, ${money(entry.total)}` : what;
 }
 
@@ -649,6 +717,10 @@ export function commit(state, pending, now = new Date()) {
     ? L.correct(built.state, req.correctionOf, built.draft, { now, heard: req.heard })
     : L.record(built.state, built.draft, { now, heard: req.heard });
   const id = res.entry.customerId;
+  if (res.entry.type === 'return') {
+    const who = id ? nameOf(res.state, id, req.lang) : '';
+    return result(res.state, null, R.returnSaved(res.entry.refund, who, id ? money(L.balanceOf(res.state, id)) : '', money(res.entry.amount)), { saved: res.entry, show: id ? { view: 'customers', customerId: id } : null });
+  }
   const say = id ? `${R.saved} ${R.balance(nameOf(res.state, id, req.lang), rupees(L.balanceOf(res.state, id)))}` : R.saved;
   return result(res.state, null, say, { saved: res.entry, show: id ? { view: 'customers', customerId: id } : null });
 }

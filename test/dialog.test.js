@@ -275,9 +275,9 @@ test('remove the last entry: "pichla wala cancel karo" then haan', () => {
 });
 
 test('an unknown item is named, never guessed', () => {
-  const t = talk(['Ramesh Gupta ne do kilo kaju liya, udhaar']);
-  assert.equal(t.said[0], '"kaju" नया सामान है। एक किलो का दाम कितना रखें?', 'asks the price, never guesses one');
-  assert.equal(t.state.items.some((i) => i.key === 'kaju'), false, 'nothing added yet');
+  const t = talk(['Ramesh Gupta ne do kilo chironji liya, udhaar']);
+  assert.equal(t.said[0], '"chironji" नया सामान है। एक किलो का दाम कितना रखें?', 'asks the price, never guesses one');
+  assert.equal(t.state.items.some((i) => i.key === 'chironji'), false, 'nothing added yet');
 });
 
 test('noise saves nothing', () => {
@@ -311,8 +311,8 @@ test('a new item is added by voice: its price is asked, and it is saved with the
   assert.equal(stock(t.state, 'gehu'), 50);
   assert.equal(talk(['50 kilo gehu aaya', '32']).state.items.some((i) => i.key === 'gehu'), false, 'nothing added before haan');
 
-  const sale = talk(['Ramesh Gupta ne do kilo kaju liya, udhaar', '800', 'haan']);
-  assert.match(sale.said[1], /^Kaju नया सामान है, ₹800 किलो के दाम पर सूची में जोड़ूँगा। रमेश गुप्ता: Kaju 2 किलो। कुल 1,600, पूरा उधार। सही है\?$/);
+  const sale = talk(['Ramesh Gupta ne do kilo chironji liya, udhaar', '800', 'haan']);
+  assert.match(sale.said[1], /^Chironji नया सामान है, ₹800 किलो के दाम पर सूची में जोड़ूँगा। रमेश गुप्ता: Chironji 2 किलो। कुल 1,600, पूरा उधार। सही है\?$/);
   assert.equal(owes(sale.state, 'Ramesh Gupta'), 120 + 1600);
 
   const marathi = talk(['पन्नास किलो गहू आला', '32', 'हो'], fresh(), 'mr');
@@ -431,4 +431,115 @@ test('two customers in one sentence: nothing saved, asks one at a time', () => {
 test('one customer named twice ("Ramesh Gupta ... Ramesh") is still one person', () => {
   const t = talk(['Ramesh Gupta ne do Maggi liye, Ramesh ka udhaar']);
   assert.doesNotMatch(t.said[0], /एक-एक/);
+});
+
+// ---------- discount, split tender, returns ----------
+
+import { refresh, commit } from '../public/lib/dialog.js';
+
+const last = (state) => state.entries.at(-1);
+
+test('discount: the read-back says it, "haan" saves the net total, paid and udhaar follow it', () => {
+  const t = talk(['Sunita ne 2 kilo chawal liya, 10 rupaye kam kar do, udhaar']);
+  assert.match(t.said[0], /बिल 120, छूट 10, कुल 110, पूरा उधार/);
+  assert.equal(t.last.pending.req.discount, 1000);
+  assert.equal(t.last.pending.draft.subtotal, 12000);
+  assert.equal(t.last.pending.draft.discount, 1000);
+  const done = talk(['Sunita ne 2 kilo chawal liya, 10 rupaye kam kar do, udhaar', 'haan']);
+  assert.deepEqual([last(done.state).total, last(done.state).paid, last(done.state).udhaar], [11000, 0, 11000]);
+  assert.equal(owes(done.state, 'Sunita Deshmukh') - owes(fresh(), 'Sunita Deshmukh'), 110);
+  assert.equal(stock(done.state, 'chawal') - stock(fresh(), 'chawal'), -2);
+});
+
+test('discount follow-up on a pending card sets it; cash pays the net total; too big asks again', () => {
+  const t = talk(['Sunita ne 2 kilo chawal liya, cash', '10 rupaye kam karo']);
+  assert.equal(t.last.pending.req.discount, 1000);
+  assert.match(t.said[1], /कुल 110, पूरे पैसे मिले/);
+  const big = talk(['Sunita ne ek kilo cheeni li, cash', '500 rupaye kam karo']);
+  assert.match(big.said[1], /छूट 500 है, पर बिल 45 का है/);
+  const ok = talk(['Sunita ne ek kilo cheeni li, cash', '500 rupaye kam karo', '5']);
+  assert.equal(ok.last.pending.draft.total, 4000);
+  const word = talk(['Sunita ne ek kilo cheeni li, udhaar', 'discount do', '5', 'haan']);
+  assert.equal(last(word.state).discount, 500);
+});
+
+test('discount on a payment card is refused, never turned into money', () => {
+  const t = talk(['Suresh ne 100 diye', '10 rupaye kam']);
+  assert.match(t.said[1], /छूट सिर्फ़ बिक्री/);
+  assert.equal(t.last.pending.draft.amount, 10000);
+});
+
+test('split tender: UPI part and cash part, in either order, or "baaki cash"', () => {
+  for (const [line, upi, paid] of [
+    ['Ramesh Gupta ko 2 kilo cheeni di, 50 PhonePe se aur 40 cash', 5000, 9000],
+    ['Ramesh Gupta ko 2 kilo cheeni di, 40 cash aur 50 UPI', 5000, 9000],
+    ['Ramesh Gupta ko 2 kilo cheeni di, cash 40 aur UPI 50', 5000, 9000],
+    ['Ramesh Gupta ko 2 kilo cheeni di, 50 UPI baaki cash', 5000, 9000],
+    ['Ramesh Gupta ko 2 kilo cheeni di, 40 cash baaki UPI', 5000, 9000],
+  ]) {
+    const t = talk([line, 'haan']);
+    const e = last(t.state);
+    assert.deepEqual([e.via, e.upiPaid, e.paid, e.udhaar], ['upi', upi, paid, 0], line);
+  }
+  const t = talk(['Ramesh Gupta ko 2 kilo cheeni di, 50 PhonePe se aur 40 cash']);
+  assert.match(t.said[0], /UPI 50, नकद 40/);
+  assert.equal(t.last.pending.req.upiPaid, 5000);
+  assert.equal(t.last.pending.draft.upiPaid, 5000);
+});
+
+test('split plus discount, edited by hand, is priced again by refresh()', () => {
+  const t = talk(['Ramesh Gupta ko 2 kilo cheeni di, 50 PhonePe se aur 30 cash, 10 rupaye kam']);
+  const d = t.last.pending.draft;
+  assert.deepEqual([d.subtotal, d.discount, d.total, d.paid, d.upiPaid, d.udhaar], [9000, 1000, 8000, 8000, 5000, 0]);
+  const req = { ...t.last.pending.req, discount: 2000, upiPaid: 4000, paidMode: 'all' };
+  const r = refresh(t.state, { ...t.last.pending, req });
+  assert.deepEqual([r.draft.total, r.draft.paid, r.draft.upiPaid], [7000, 7000, 4000]);
+});
+
+test('discount with no amount and one number: they took only that much', () => {
+  const t = talk(['Sunita ne ek kilo cheeni li, chhoot de di, 40 hi liye', 'haan']);
+  assert.deepEqual([last(t.state).discount, last(t.state).total, last(t.state).paid, last(t.state).udhaar], [500, 4000, 4000, 0]);
+});
+
+test('return: a named customer is asked once how to refund; udhaar lowers the balance and stock comes back', () => {
+  const t = talk(['Sunita ne 1 kilo chawal wapas kiya']);
+  assert.match(t.said[0], /उधार से घटाऊँ या पैसे लौटाए/);
+  assert.equal(t.last.pending.req.intent, 'return');
+  const done = talk(['Sunita ne 1 kilo chawal wapas kiya', 'udhaar se ghatao', 'haan']);
+  assert.match(done.said[1], /60 रुपये/);
+  assert.equal(done.said[1].includes('सही है'), true);
+  const e = last(done.state);
+  assert.deepEqual([e.type, e.amount, e.refund], ['return', 6000, 'udhaar']);
+  assert.equal(owes(done.state, 'Sunita Deshmukh') - owes(fresh(), 'Sunita Deshmukh'), -60);
+  assert.equal(stock(done.state, 'chawal') - stock(fresh(), 'chawal'), 1);
+  assert.match(done.said[2], /लिख दिया/);
+  // and it can be undone like any entry
+  const undo = talk(['pichla wala hatao', 'haan'], done.state);
+  assert.equal(owes(undo.state, 'Sunita Deshmukh'), owes(fresh(), 'Sunita Deshmukh'));
+});
+
+test('return: a walk-in is cash with no question; "paise wapas diye" says cash; English and Marathi replies', () => {
+  const t = talk(['ek tel wapas aaya, paise wapas diye']);
+  assert.equal(t.last.pending.draft.refund, 'cash');
+  assert.equal(t.last.pending.draft.customerId, null);
+  assert.match(t.said[0], /250 रुपये नकद लौटाए/);
+  const cash = talk(['Sunita ne 2 kilo cheeni wapas ki, paise wapas diye', 'haan']);
+  assert.equal(last(cash.state).refund, 'cash');
+  assert.equal(owes(cash.state, 'Sunita Deshmukh'), owes(fresh(), 'Sunita Deshmukh'));
+  const en = talk(['customer returned one packet of oil'], fresh(), 'en');
+  assert.match(en.said[0], /returned, ₹250 given back in cash/);
+  const mr = talk(['सुनीताने 2 किलो साखर परत केली, उधारीतून'], fresh(), 'mr');
+  assert.match(mr.said[0], /परत/);
+});
+
+test('return: answering the card by voice fixes the quantity or the way of refund', () => {
+  const t = talk(['Sunita ne 1 kilo cheeni wapas kiya, udhaar mein se', 'nahi, 2 kilo', 'nahi, cash']);
+  assert.equal(t.last.pending.draft.amount, 9000);
+  assert.equal(t.last.pending.req.refund, 'cash');
+  assert.match(talk(['wapas kiya']).said[0], /सामान/);
+});
+
+test('a new return sentence while a sale card waits drops the card instead of editing it', () => {
+  const t = talk(['Sunita ne ek kilo cheeni li, udhaar', 'Sunita ne ek kilo chawal wapas kiya']);
+  assert.equal(t.last.pending.req.intent, 'return');
 });

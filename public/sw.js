@@ -6,7 +6,7 @@
 // a file, the "fetch" event below decides where the answer comes from.
 
 // Change this name when the list of files changes, so old copies are thrown away.
-const CACHE = 'bolkhata-v11';
+const CACHE = 'bolkhata-v16';
 
 // Every file the app needs to start. Paths are relative to this file, so the
 // same list works on localhost and on GitHub Pages (/bolkhata/).
@@ -38,10 +38,15 @@ const FILES = [
   './lib/payments.js',
   './lib/ai.js',
   './lib/sync.js',
+  './lib/motion.js',
+  './lib/llm-core.js',
+  './lib/updates.js',
+  './tour.js',
   './lib/drive-config.js',
   './drive.js',
   './screen.html',
   './screen.js',
+  './screen-views.js',
   './screen.css',
   './lib/replies.js',
   './lib/seed.js',
@@ -72,7 +77,8 @@ self.addEventListener('fetch', (event) => {
   // Only our own files. WhatsApp links and anything else go straight to the internet.
   const url = new URL(request.url);
   // The server's answers (/api/health, /api/parse) are live, never from the offline copy.
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.includes('/api/')) return;
+  // update.json says whether a new version is out: always asked of the internet, never kept.
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.includes('/api/') || url.pathname.endsWith('/update.json')) return;
   event.respondWith(answer(request));
 });
 
@@ -131,3 +137,14 @@ function withTimeout(promise, ms) {
   const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('slow')), ms); });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
+
+// Tapping a notification (new version, evening khata) opens the app, or brings it forward.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = open.find((c) => !new URL(c.url).pathname.endsWith('screen.html'));
+    if (app) return app.focus();
+    return self.clients.openWindow('./');
+  })());
+});

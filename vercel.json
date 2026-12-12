@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node scripts/stamp-version.mjs",
+  "outputDirectory": "public"
+}

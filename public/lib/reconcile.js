@@ -9,7 +9,7 @@
 //   ✔✔ double      two different sources saw it
 //   ⏳ waiting     nothing yet
 //   ✖  missing     a bank check ran after it and the money still isn't there
-import { activeEntries, findCustomer } from './ledger.js';
+import { activeEntries, findCustomer, upiOf } from './ledger.js';
 import { payerMatches } from './money-text.js';
 
 export const WINDOW = 5 * 60_000; // soundbox and alerts: within 5 minutes either side
@@ -20,8 +20,8 @@ const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateStrin
 export function reconcile(state, { window = WINDOW } = {}) {
   const active = activeEntries(state);
   const expected = active
-    .filter((e) => e.via === 'upi' && ((e.type === 'sale' && e.paid > 0) || e.type === 'payment'))
-    .map((e) => ({ id: e.id, amount: e.type === 'sale' ? e.paid : e.amount, at: time(e), customerId: e.customerId || null, sources: [], shared: 0 }))
+    .filter((e) => e.via === 'upi' && ((e.type === 'sale' && upiOf(e) > 0) || e.type === 'payment'))
+    .map((e) => ({ id: e.id, amount: upiOf(e), at: time(e), customerId: e.customerId || null, sources: [], shared: 0 }))
     .sort((a, b) => a.at - b.at);
   const seenRefs = new Set();
   const arrivals = active

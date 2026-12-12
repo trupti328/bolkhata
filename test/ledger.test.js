@@ -187,3 +187,68 @@ test('today splits cash from UPI', () => {
   assert.equal(after.upi - (before.upi || 0), 2800);
   assert.equal(after.cash - before.cash, 1400);
 });
+
+// ---------- discount, split tender, returns ----------
+
+import { quoteReturn, quoteSaleAt, upiOf } from '../public/lib/ledger.js';
+
+test('a discount lowers the total; paid and udhaar come from the net total', () => {
+  const s = shop();
+  const sunita = customer(s, 'Sunita Deshmukh');
+  const d = quoteSale(s, { customerId: sunita, lines: [{ itemId: item(s, 'cheeni'), q: 2 * Q }], paid: 3000, discount: 1000 });
+  assert.deepEqual([d.subtotal, d.discount, d.total, d.paid, d.udhaar], [9000, 1000, 8000, 3000, 5000]);
+  assert.equal(quoteSale(s, { lines: [{ itemId: item(s, 'cheeni'), q: Q }], paid: 'all', discount: 500 }).paid, 4000);
+  assert.throws(() => quoteSale(s, { customerId: sunita, lines: [{ itemId: item(s, 'cheeni'), q: Q }], paid: 0, discount: 4501 }), /discount_too_big/);
+  assert.throws(() => quoteSale(s, { customerId: sunita, lines: [{ itemId: item(s, 'cheeni'), q: Q }], paid: 4001, discount: 500 }), /paid_more_than_total/);
+});
+
+test('a split sale saves the UPI part; dayStats and upiOf use the same rule', () => {
+  let s = shop();
+  const before = dayStats(s, NOW);
+  const d = quoteSale(s, { lines: [{ itemId: item(s, 'cheeni'), q: 2 * Q }], paid: 'all', upiPaid: 5000 });
+  assert.deepEqual([d.via, d.upiPaid, d.paid], ['upi', 5000, 9000]);
+  assert.equal(upiOf(d), 5000);
+  assert.throws(() => quoteSale(s, { lines: [{ itemId: item(s, 'cheeni'), q: Q }], paid: 'all', upiPaid: 9000 }), /upi_more_than_paid/);
+  s = record(s, d, { now: NOW }).state;
+  const after = dayStats(s, NOW);
+  assert.equal(after.upi - before.upi, 5000);
+  assert.equal(after.cash - before.cash, 4000);
+  assert.equal(upiOf({ type: 'sale', via: 'upi', paid: 700 }), 700);
+  assert.equal(upiOf({ type: 'sale', paid: 700 }), 0);
+});
+
+test('a return adds stock back, lowers udhaar or hands cash, shows as its own number, and can be undone', () => {
+  let s = shop();
+  const sunita = customer(s, 'Sunita Deshmukh');
+  const owed = balanceOf(s, sunita);
+  const stock = stockOf(s, 'chawal');
+  const d = quoteReturn(s, { customerId: sunita, lines: [{ itemId: item(s, 'chawal'), q: Q }], refund: 'udhaar' });
+  assert.deepEqual([d.type, d.amount, d.refund], ['return', 6000, 'udhaar']);
+  const r = record(s, d, { now: NOW });
+  assert.equal(balanceOf(r.state, sunita), owed - 6000);
+  assert.equal(stockOf(r.state, 'chawal'), stock + 1);
+  const stats = dayStats(r.state, NOW);
+  assert.equal(stats.returns, 6000);
+  assert.equal(stats.sales, dayStats(s, NOW).sales, 'sales are not reduced');
+  assert.equal(stats.cash, dayStats(s, NOW).cash, 'an udhaar refund moves no cash');
+  assert.equal(lastCorrectable(r.state).id, r.entry.id);
+  const undone = reverse(r.state, r.entry.id, { now: later(1) });
+  assert.equal(balanceOf(undone.state, sunita), owed);
+  assert.equal(stockOf(undone.state, 'chawal'), stock);
+  // cash refund to a walk-in, at the rupees said
+  const cash = quoteReturn(s, { lines: [{ itemId: item(s, 'tel'), q: Q }], amount: 20000 });
+  assert.deepEqual([cash.refund, cash.amount, cash.value], ['cash', 20000, 25000]);
+  assert.equal(dayStats(record(s, cash, { now: NOW }).state, NOW).cash, dayStats(s, NOW).cash - 20000);
+  assert.throws(() => quoteReturn(s, { customerId: sunita, lines: [{ itemId: item(s, 'tel'), q: Q }] }), /refund_needed/);
+  assert.throws(() => quoteReturn(s, { lines: [{ itemId: item(s, 'tel'), q: Q }], refund: 'udhaar' }), /udhaar_needs_customer/);
+  // more than they owe is flagged as an advance, like a payment
+  const big = quoteReturn(s, { customerId: sunita, lines: [{ itemId: item(s, 'chai'), q: 2 * Q }], refund: 'udhaar' });
+  assert.equal(big.advance, big.amount - owed);
+});
+
+test('moving a missing split sale to udhaar keeps the discount and the cash part', () => {
+  const s = shop();
+  const sale = quoteSale(s, { customerId: customer(s, 'Sunita Deshmukh'), lines: [{ itemId: item(s, 'cheeni'), q: 2 * Q }], paid: 8000, discount: 1000, upiPaid: 5000 });
+  const again = quoteSaleAt(sale, sale.paid - upiOf(sale));
+  assert.deepEqual([again.discount, again.total, again.paid, again.udhaar, again.via], [1000, 8000, 3000, 5000, undefined]);
+});
