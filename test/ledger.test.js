@@ -159,3 +159,31 @@ test('purchase price per unit comes from the last single-item delivery that had 
   assert.equal(lastPurchase(res.state, id('cheeni')).perUnit, 4200);
   assert.equal(lastPurchase(reverse(res.state, res.entry.id).state, id('cheeni')).perUnit, 3900);
 });
+
+// ---------- UPI kept on entries (finale: payment truth starts here) ----------
+
+test('a UPI sale keeps via=upi; a cash sale carries no via', () => {
+  const s = shop();
+  const upi = quoteSale(s, { lines: [{ itemId: item(s, 'maggi'), q: 2 * Q }], paid: 'all', via: 'upi' });
+  const cash = quoteSale(s, { lines: [{ itemId: item(s, 'maggi'), q: 2 * Q }], paid: 'all' });
+  assert.equal(upi.via, 'upi');
+  assert.equal(cash.via, undefined);
+  const saved = record(s, upi, { now: NOW }).entry;
+  assert.equal(saved.via, 'upi');
+});
+
+test('a UPI payment keeps via=upi', () => {
+  const s = shop();
+  const p = quotePayment(s, { customerId: customer(s, 'Sunita Deshmukh'), amount: 10000, via: 'upi' });
+  assert.equal(record(s, p, { now: NOW }).entry.via, 'upi');
+});
+
+test('today splits cash from UPI', () => {
+  let s = shop();
+  const before = dayStats(s, NOW);
+  s = record(s, quoteSale(s, { lines: [{ itemId: item(s, 'maggi'), q: 2 * Q }], paid: 'all', via: 'upi' }), { now: NOW }).state;
+  s = record(s, quoteSale(s, { lines: [{ itemId: item(s, 'maggi'), q: 1 * Q }], paid: 'all' }), { now: NOW }).state;
+  const after = dayStats(s, NOW);
+  assert.equal(after.upi - (before.upi || 0), 2800);
+  assert.equal(after.cash - before.cash, 1400);
+});

@@ -398,3 +398,37 @@ test('English at the counter: "two kilos", "expiring", and Auto mode answers in 
   const out = respond(fresh(), null, 'Received 20 kg sugar from Sharma Traders', { now: NOW, lang: 'hi' });
   assert.deepEqual([out.lang, out.langSure, out.say], ['en', true, 'Sugar 20 kg arrived from Sharma Traders. Correct?']);
 });
+
+// ---------- finale: UPI is stored, not only read back ----------
+
+test('"UPI se" sale is saved with via=upi and counted as UPI today', () => {
+  const t = talk(['Do Maggi aur ek biscuit becha, UPI se', 'haan']);
+  const last = t.state.entries[t.state.entries.length - 1];
+  assert.equal(last.type, 'sale');
+  assert.equal(last.via, 'upi');
+});
+
+test('"Sunita ne 100 PhonePe se diye" is a UPI payment', () => {
+  const t = talk(['Sunita ne 100 PhonePe se diye', 'haan']);
+  const last = t.state.entries[t.state.entries.length - 1];
+  assert.equal(last.type, 'payment');
+  assert.equal(last.via, 'upi');
+});
+
+test('"165 UPI" on a 250 bill is kept: asks whose udhaar, then 165 paid + 85 udhaar', () => {
+  const t = talk(['Ek tel ka packet, 165 UPI', 'Sunita']);
+  assert.equal(t.said[0], 'उधार किसके नाम लिखूँ?');
+  assert.match(t.said[1], /कुल 250, 165 मिले, 85 उधार/);
+});
+
+test('two customers in one sentence: nothing saved, asks one at a time', () => {
+  const t = talk(['Ramesh Gupta ne do Maggi liye aur Sunita ne ek tel ka packet liya, UPI se']);
+  assert.equal(t.said[0], 'इसमें रमेश गुप्ता और सुनीता देशमुख के नाम आए। एक-एक करके बोलिए।');
+  assert.equal(t.pending, null);
+  assert.equal(t.state.entries.length, fresh().entries.length);
+});
+
+test('one customer named twice ("Ramesh Gupta ... Ramesh") is still one person', () => {
+  const t = talk(['Ramesh Gupta ne do Maggi liye, Ramesh ka udhaar']);
+  assert.doesNotMatch(t.said[0], /एक-एक/);
+});

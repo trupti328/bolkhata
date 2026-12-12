@@ -24,7 +24,7 @@ Most kirana shops still keep udhaar in a notebook or in memory. Billing apps nee
 
 ## Run it
 
-You need Docker. No API key and no `.env` file are needed.
+You need Node 20 or newer (no packages to install), or Docker. No API key and no `.env` file are needed.
 
 ```bash
 git clone https://github.com/trupti328/bolkhata.git
@@ -40,11 +40,25 @@ Open **http://localhost:3000 in Chrome** (or Edge) and allow the microphone.
 
 The live link above is the same app, published by GitHub Actions after all tests pass. The microphone needs `https` or `localhost`, which is why the live link works on a phone and a laptop's Wi-Fi address does not.
 
-Without Docker (Node 20 or newer, no packages to install):
+Without Docker:
 
 ```bash
 npm start
 ```
+
+**Optional AI fallback.** Set `LLM_API_KEY` (a Google Gemini key; `LLM_MODEL` defaults to `gemini-2.5-flash`) and start with `npm start`. Only sentences the built-in parser cannot read are sent, with the shop's customer and item names. Gemini may only pick customers and items from those lists, by id, and say quantities and how the customer paid. The app checks every id, prices the entry with its own code, reads it back marked "AI से समझा, जाँच लीजिए", and saves only after "haan". Without a key, or offline, nothing changes. The live link (GitHub Pages) has no server, so it never uses the AI.
+
+## Google Drive sync and the shop screen (optional)
+
+The khata can sync to the shop owner's own Google Drive, into a hidden folder only BolKhata can see (scope `drive.appdata`). Then any phone or laptop signed in with the same Google account shows the same khata. Entries from several phones merge without loss, because the ledger only ever adds entries. `screen.html` is a read-only ledger for a laptop or TV at the counter: it reads Drive every 10 seconds, or this browser's khata when Drive is not set up.
+
+The app maker sets this up once (shop owners only tap "Google Drive से जोड़ें"):
+1. In Google Cloud, create a project and enable the **Google Drive API**.
+2. **Google Auth Platform:** set the app name and support email; choose External, Testing; add test users; add the scope `https://www.googleapis.com/auth/drive.appdata`.
+3. **Clients → Create client → Web application.** Add your addresses under Authorized JavaScript origins, for example `https://trupti328.github.io` and `http://localhost:3000`.
+4. Paste the client ID into `public/lib/drive-config.js`. It is not a secret; the client secret is never needed.
+
+Inside an Android app, Google blocks its web sign-in, so the app provides a token through `window.BolKhataNative.getGoogleToken()` from a native Google sign-in plugin.
 
 ## Try it
 
@@ -74,7 +88,7 @@ Prefer tapping? The Customers tab has **＋ New customer** (add a phone number a
 | Imran ne ek kilo atta liya, udhaar | Offers to open an account for the new customer |
 | Ek kilo | Asks "कौन सा सामान?" and saves nothing until answered |
 
-The language follows you. In **ऑटो / Auto** (the default) the app starts in the phone's language, notices which language you actually speak (Hindi, Marathi or English), and switches the screen, the replies and the listening to it. Pick **हिं / मरा / EN** to lock one language instead. Labels, replies, customer names and times all follow the language. Only the quoted line under each entry stays exactly as it was heard, because it is the record of what was said.
+The language follows you. In **ऑटो / Auto** (the default) the app starts in Hindi, notices which language you actually speak (Hindi, Marathi or English), and switches the screen, the replies and the listening to it. Pick **हिं / मरा / EN** to lock one language instead. Labels, replies, customer names and times all follow the language. Only the quoted line under each entry stays exactly as it was heard, because it is the record of what was said.
 
 During a read-back you can say **haan / ho / theek hai / yes** to save, **nahi** to change something, a correction like **"nahi, teen kilo"**, a different name if it heard the wrong one (**"nahi, Mehta"**), or **cancel**.
 
@@ -121,7 +135,7 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-177 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं) and whole conversations, such as two Rameshes, corrections and cancelling.
+228 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं), whole conversations (two Rameshes, corrections, cancelling), payment checking (bank SMS, payment alerts, soundbox lines, matching), the AI fallback's checks, and `test/offscript.test.js`: sentences mentors tried off-script that once saved wrong money.
 
 ## Privacy
 
@@ -133,4 +147,5 @@ Shop data (customers, balances, entries) stays in the browser on the device; the
 - Many phones have no Marathi voice, so Marathi replies are read with a Hindi voice.
 - Items must be in the list (add new ones in the सामान tab). Unknown items are named and never guessed.
 - One shop on one device. There is no sync between phones yet.
-- `LLM_API_KEY` in `.env.example` is reserved for an optional fallback for unusual sentences. The current version does not use it.
+- Returns and discounts are not recorded by voice yet; the app says so instead of guessing.
+- The sample bank SMS and payment-alert wordings in the tests are written by us; real ones are being added.

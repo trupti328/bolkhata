@@ -463,3 +463,28 @@ button.stat:active { background: var(--ground); }
 .lang-menu button[aria-checked="true"] { background: #f8e4e4; color: var(--shell); font-weight: 700; }
 @media (max-width: 420px) { #langBtn > .ico:first-child { display: none; } }
 @media (max-width: 420px) { #langBtn .chev { display: block; } }
+
+/* Payment truth: did the UPI money arrive? */
+.stat.green .value { color: var(--green); }
+.badge.status-confirmed, .badge.status-double { background: var(--ok-bg); color: var(--green); }
+.badge.status-waiting { background: #fff3dc; color: var(--amber); }
+.badge.status-missing { background: var(--red-bg); color: var(--red); }
+.entry .chase { margin-top: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 700; }
+.entry.kind-upi_in .who { color: var(--green); }
+.entry.kind-upi_in.loose .who { color: var(--amber); }
+.entry.kind-bank_check .who { color: var(--muted); font-weight: 600; }
+.demo-panel { margin: 0 0 12px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); }
+.demo-panel > summary { font-weight: 700; color: var(--muted); cursor: pointer; }
+.demo-row { display: flex; gap: 8px; margin-top: 8px; }
+.demo-row input { width: 90px; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+.demo-row button { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: var(--shell); color: #fff; font-weight: 600; }
+.demo-panel textarea { width: 100%; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px; font: inherit; font-size: 14px; }
+
+/* Google Drive sync row (home screen, above the reset buttons). */
+.drive-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; margin: 18px 0 0; font-size: 14px; }
+.drive-btn { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 20px; background: #fff; color: var(--shell); font-weight: 600; }
+.drive-status { color: var(--green); }
+.drive-status.error, .drive-status.signin { color: var(--red); }
+.drive-status.syncing { color: var(--muted); }
+.drive-link { color: var(--shell); font-weight: 600; text-decoration: none; }
+.drive-off { border: 0; background: none; color: var(--muted); text-decoration: underline; font-size: 13px; padding: 4px; }

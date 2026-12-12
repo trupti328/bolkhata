@@ -4,14 +4,22 @@
 
 import * as L from './lib/ledger.js';
 import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
-import { respond, commit, refresh, startEntry } from './lib/dialog.js';
-import { parseUtterance } from './lib/parser.js';
+import { respond, respondParsed, commit, refresh, startEntry } from './lib/dialog.js';
+import { aiContext, fromAi } from './lib/ai.js';
+import { parseUtterance, parseYesNo } from './lib/parser.js';
+import { reconcile } from './lib/reconcile.js';
+import { addArrival, bankCheck, moveToUdhaar } from './lib/payments.js';
+import { parseSoundbox } from './lib/soundbox.js';
+import { parsePaymentAlert } from './lib/alerts.js';
+import { parseBankSms } from './lib/sms.js';
+import { mergeKhata, remoteIsBehind, newIdTag } from './lib/sync.js';
+import { driveAvailable, getToken, readKhata, writeKhata, signOut } from './drive.js';
 import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL, dateOf, daysUntil } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
 import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
-import { MODES, LANGS, startLang, followSpeech } from './lib/lang.js';
+import { MODES, LANGS, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
@@ -88,7 +96,9 @@ const app = {
   state: loaded.state,
   pending: null,
   langMode,
-  lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : startLang(navigator.languages || [navigator.language]),
+  // Auto starts in Hindi: Chrome's Hindi listener also catches English numbers, while its
+  // English listener turned Hindi into words like "Rome" (30 Nov).
+  lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : 'hi',
   muted: recall('bolkhata.muted') === '1',
   view: 'home',
   status: 'idle',
@@ -100,6 +110,8 @@ const app = {
   openCustomer: null,
 };
 const t = () => UI[app.lang];
+// ?demo=1 shows a small panel for stage demos: play a soundbox line, run a bank check.
+const DEMO = new URLSearchParams(location.search).has('demo');
 // Android's "you can install this app" offer, kept for the 📲 button (see the end of this file).
 let installOffer = null;
 // A khata we could not read is protected: this session saves nothing over it.
@@ -110,10 +122,109 @@ app.unsaved = app.locked || recall(STORE) === null;
 if (loaded.problem === 'keptAside') app.notice = t().keptAside;
 
 // Save the khata and keep the warning on screen for as long as saving fails.
-function persist() {
+function persist({ fromDrive = false } = {}) {
+  if (!fromDrive) app.state = { ...app.state, savedAt: new Date().toISOString() };
   app.unsaved = app.locked || !saveState(app.state);
+  if (!fromDrive) scheduleSync();
   return !app.unsaved;
 }
+
+// ---------- Google Drive sync (drive.js talks to Google; sync.js merges) ----------
+// Linked once per device. After that: every change is sent within a couple of seconds,
+// and the Drive copy is read every 15 seconds, so a second phone or the laptop screen
+// sees the same khata.
+const DRIVE_KEY = 'bolkhata.driveLinked';
+app.drive = { linked: recall(DRIVE_KEY) === '1', status: 'idle', last: null, fileId: null };
+let syncTimer = null;
+let syncing = null;
+
+function scheduleSync(delay = 1500) {
+  if (!app.drive.linked || app.locked || app.drive.status === 'signin') return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(), delay);
+}
+
+async function syncNow({ interactive = false } = {}) {
+  if (!app.drive.linked || syncing) return syncing;
+  syncing = (async () => {
+    app.drive.status = 'syncing';
+    renderDriveRow();
+    try {
+      await getToken({ interactive });
+      const remote = await readKhata();
+      app.drive.fileId = remote.fileId;
+      const merged = mergeKhata(app.state, remote.khata);
+      if (merged.changed) {
+        app.state = merged.state;
+        persist({ fromDrive: true });
+        render();
+      }
+      if (remoteIsBehind(app.state, remote.khata)) app.drive.fileId = await writeKhata(app.state, remote.fileId);
+      app.drive.status = 'ok';
+      app.drive.last = new Date();
+    } catch (err) {
+      console.warn('Drive sync:', err.message);
+      app.drive.status = /signed_out|sign_in|popup|interaction|no_client_id/.test(err.message) ? 'signin' : 'error';
+    } finally {
+      syncing = null;
+      renderDriveRow();
+    }
+  })();
+  return syncing;
+}
+
+// The button: sign in, then either open the khata already on Drive or upload this one.
+async function connectDrive() {
+  try {
+    await getToken({ interactive: true });
+    const remote = await readKhata();
+    if (remote.khata && remote.khata.entries?.length) {
+      if (!window.confirm(t().driveAdopt)) return;
+      keepAside(JSON.stringify(app.state));
+      app.state = { ...remote.khata, idTag: newIdTag() };
+    } else {
+      app.state = { ...app.state, idTag: app.state.idTag || newIdTag() };
+    }
+    app.drive.linked = true;
+    remember(DRIVE_KEY, '1');
+    persist({ fromDrive: true });
+    render();
+    await syncNow();
+  } catch (err) {
+    console.warn('Drive connect:', err.message);
+    app.drive.status = 'error';
+    renderDriveRow();
+  }
+}
+
+function disconnectDrive() {
+  app.drive = { linked: false, status: 'idle', last: null, fileId: null };
+  remember(DRIVE_KEY, '0');
+  signOut();
+  renderDriveRow();
+}
+
+function driveRowHtml() {
+  if (!driveAvailable()) return '';
+  const u = t();
+  const d = app.drive;
+  if (!d.linked) return `<div class="drive-row"><button type="button" class="drive-btn" data-action="drive-connect">☁ ${esc(u.driveConnect)}</button></div>`;
+  const label = d.status === 'syncing' ? u.driveSyncing : d.status === 'error' ? u.driveError : d.status === 'signin' ? '' : `${u.driveOn}${d.last ? ` · ${u.driveLast(timeOf(d.last.toISOString(), app.lang))}` : ''}`;
+  const again = d.status === 'signin' || d.status === 'error' ? `<button type="button" class="drive-btn" data-action="drive-sync">☁ ${esc(u.driveAgain)}</button>` : '';
+  return `<div class="drive-row"><span class="drive-status ${d.status}">☁ ${esc(label)}</span>${again}
+    <a class="drive-link" href="screen.html" target="_blank" rel="noopener">${esc(u.driveScreen)} ↗</a>
+    <button type="button" class="drive-off" data-action="drive-off">${esc(u.driveOff)}</button></div>`;
+}
+
+function renderDriveRow() {
+  const row = document.querySelector('.drive-slot');
+  if (row) row.innerHTML = driveRowHtml();
+}
+
+setInterval(() => { if (app.drive.linked && !document.hidden && app.drive.status !== 'signin') syncNow(); }, 15_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+if (app.drive.linked) scheduleSync(500); // on opening: fetch what other devices added
+
 
 // Why nothing was saved, in the given language.
 function notSavedText(lang = app.lang) {
@@ -181,6 +292,7 @@ function lineSummary(lines) {
 function entryHtml({ entry: e, reversed }) {
   const s = app.state;
   const u = t();
+  if (e.type === 'upi_in' || e.type === 'bank_check') return arrivalHtml(e, reversed);
   const who = e.customerId ? personName(L.findCustomer(s, e.customerId), app.lang)
     : e.type === 'stock_in' ? u.stockIn : e.type === 'stock_adjust' ? u.stockCountEntry : e.type === 'sale' ? u.cash : '';
   const counted = e.type === 'stock_adjust' ? L.findItem(s, e.itemId) : null;
@@ -192,6 +304,8 @@ function entryHtml({ entry: e, reversed }) {
     if (e.udhaar) badges += `<span class="badge red">${u.udhaar} ${rupee(e.udhaar)}</span>`;
   } else if (e.type === 'payment') {
     badges += `<span class="badge green">${u.payment} ${rupee(e.amount)}</span>`;
+  } else if (e.type === 'opening_balance') {
+    badges += `<span class="badge red">${u.udhaar} ${rupee(e.amount)}</span>`;
   } else if (e.type === 'stock_in' && (e.cost || e.supplier || e.expiry)) {
     if (e.cost) badges += `<span class="badge">${u.cost} ${rupee(e.cost)}</span>`;
     if (e.supplier) badges += `<span class="badge">${esc(u.fromWho(e.supplier))}</span>`;
@@ -201,13 +315,37 @@ function entryHtml({ entry: e, reversed }) {
   }
   if (reversed) badges += `<span class="badge">${u.reversed}</span>`;
   if (e.replaces) badges += `<span class="badge">${u.replaced}</span>`;
+  // Payment truth: did the UPI money really arrive?
+  const truth = !reversed && app.truth?.rows.get(e.id);
+  let action = '';
+  if (truth) {
+    const label = { confirmed: u.stConfirmed, double: u.stDouble, waiting: u.stWaiting, missing: u.stMissing }[truth.status];
+    badges += `<span class="badge status-${truth.status}">${esc(label)}</span>`;
+    if (truth.status === 'missing' && e.customerId) action = `<button type="button" class="chase" data-action="to-udhaar" data-entry="${e.id}">${esc(u.toUdhaar)}</button>`;
+  }
   const today = L.isSameDay(e.at, new Date());
   const when = today ? timeOf(e.at, app.lang) : `${dayOf(e.at, app.lang)} · ${timeOf(e.at, app.lang)}`;
   return `<article class="entry kind-${e.type}${reversed ? ' reversed' : ''}">
     <div class="row"><span class="who">${esc(who)}</span><span class="when">${esc(when)}</span></div>
     ${what ? `<div class="what">${esc(what)}</div>` : ''}
-    <div class="badges">${badges}</div>
+    <div class="badges">${badges}</div>${action}
     ${e.heard ? `<div class="heard">“${esc(e.heard)}”</div>` : ''}
+  </article>`;
+}
+
+// Money that came in (soundbox, payment alert, bank SMS), and bank checks.
+function arrivalHtml(e, reversed) {
+  const u = t();
+  const when = timeOf(e.at, app.lang);
+  if (e.type === 'bank_check') {
+    return `<article class="entry kind-bank_check${reversed ? ' reversed' : ''}"><div class="row"><span class="who">${esc(u.bankCheckRow)}</span><span class="when">${esc(when)}</span></div></article>`;
+  }
+  const loose = app.truth?.unmatched.some((x) => x.id === e.id);
+  const via = [e.app, e.payer].filter(Boolean).join(' · ');
+  return `<article class="entry kind-upi_in${loose ? ' loose' : ''}${reversed ? ' reversed' : ''}">
+    <div class="row"><span class="who">${esc(u.upiIn)} ${rupee(e.amount)}</span><span class="when">${esc(when)}</span></div>
+    ${via ? `<div class="what">${esc(via)}</div>` : ''}
+    <div class="badges"><span class="badge">${esc(u.sources[e.source] || e.source)}</span>${loose ? `<span class="badge status-waiting">${esc(u.whose)}</span>` : ''}</div>
   </article>`;
 }
 
@@ -225,14 +363,18 @@ function homeView() {
     ? `<div class="examples start"><p><b>${u.startTitle}</b></p><ol>${[u.startStock, u.startCustomer, u.startSale].map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`
     : app.reply && !app.showExamples ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
   const recent = L.visibleEntries(s, { limit: 5 });
-  return `<div class="stats">
+  const tot = app.truth?.totals || { verifiedAmount: 0, waitingAmount: 0, missingAmount: 0, missing: 0 };
+  const stuck = tot.waitingAmount + tot.missingAmount;
+  // The truth bar: what was sold, how much UPI really arrived, and how much hasn't.
+  return `${DEMO ? demoPanelHtml() : ''}<div class="stats">
       <button type="button" class="stat" data-go="today"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></button>
-      <button type="button" class="stat red" data-go="customers"><span class="label">${u.totalUdhaar}</span><span class="value">${rupee(L.totalUdhaar(s))}</span></button>
-      <button type="button" class="stat${low.length ? ' amber' : ''}" data-go="stock"><span class="label">${u.lowStock}</span><span class="value">${low.length}</span></button>
+      <button type="button" class="stat green" data-go="today"><span class="label">${u.upiOk}</span><span class="value">${rupee(tot.verifiedAmount)}</span></button>
+      <button type="button" class="stat${tot.missing ? ' red' : stuck ? ' amber' : ''}" data-go="today"><span class="label">${u.upiStuck}</span><span class="value">${rupee(stuck)}</span></button>
     </div>
     ${examples}
     <h2>${u.recent}</h2>
     <div class="list">${recent.map(entryHtml).join('') || emptyHtml()}</div>
+    <div class="drive-slot">${driveRowHtml()}</div>
     <div class="reset-row">
       <button type="button" class="reset" data-action="reset">${u.reset}</button>
       <button type="button" class="reset" data-action="empty">${u.empty}</button>
@@ -346,6 +488,7 @@ function versionText(u) {
 }
 
 function renderView() {
+  app.truth = reconcile(app.state);
   const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
   // Pinned at the top of every screen: a newer version to load, and the red "not saved" bar.
   const update = app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '';
@@ -563,6 +706,8 @@ function applyOutcome(out, { follow = true } = {}) {
   app.pending = out.pending;
   app.reply = out.say;
   app.showExamples = Boolean(out.notUnderstood);
+  // Auto mode stuck on English and the sentence made no sense: listen in Hindi next time.
+  if (out.notUnderstood && app.langMode === 'auto' && app.lang === 'en') { app.lang = 'hi'; remember('bolkhata.lang', 'hi'); }
   if (out.notUnderstood && !app.pending) app.view = 'home';
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
   if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
@@ -601,20 +746,189 @@ async function handleUtterance(text, { voice, follow = true }) {
   if (!heard) return;
   app.heard = heard;
   app.notice = '';
+  if (app.udhaarOffer && !app.pending && await answerUdhaarOffer(heard)) return;
   app.status = 'thinking';
   renderDock();
   let out;
+  const wasIdle = !app.pending;
   try {
     out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang, lock: app.langMode !== 'auto' || !follow });
   } catch (err) {
     console.error(err);
     out = { state: app.state, pending: null, say: t().error, lang: app.lang };
   }
+  // The built-in parser could not read it: ask the AI (only when the server has a key).
+  if (out.notUnderstood && wasIdle && app.ai) {
+    const viaAi = await askAi(heard, out.lang || app.lang);
+    if (viaAi) out = viaAi;
+  }
+  if (out.action === 'bank_check') {
+    applyOutcome(out, { follow });
+    await runBankCheck('');
+    return;
+  }
   const reply = applyOutcome(out, { follow });
   await sayAloud(reply, out.lang || app.lang);
   // Keep the conversation going hands-free: listen for the answer by itself.
   const p = app.pending;
-  if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) startListening();
+  if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) listenAfterPause();
+}
+
+// ---------- payment truth: money arriving, bank checks, unpaid UPI ----------
+
+const nameFor = (id, lang = app.lang) => (id ? personName(L.findCustomer(app.state, id), lang) : '');
+
+// Money reported by a soundbox line, a payment alert (Android app) or a bank SMS.
+async function announceArrival(arrival) {
+  const lang = app.lang;
+  const R = replies(lang);
+  let out;
+  try {
+    out = addArrival(app.state, arrival, { now: new Date() });
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  app.state = out.state;
+  persist();
+  app.reply = out.matched ? R.paymentArrived(nameFor(out.matched.customerId, lang), money(out.matched.amount)) : R.paymentNoSale(money(arrival.amount));
+  render();
+  await sayAloud(app.reply, lang);
+}
+
+// Read the day's bank SMS (may be none), then ask about each UPI sale that never arrived.
+async function runBankCheck(smsText = '') {
+  const res = bankCheck(app.state, smsText, { now: new Date() });
+  app.state = res.state;
+  persist();
+  app.unpaid = res.missing;
+  await askNextUnpaid(true);
+}
+
+async function askNextUnpaid(first = false) {
+  const lang = app.lang;
+  const R = replies(lang);
+  const next = (app.unpaid || []).shift();
+  app.udhaarOffer = null;
+  if (!next) {
+    if (first) { app.reply = R.bankAllClear; render(); await sayAloud(app.reply, lang); }
+    return;
+  }
+  app.reply = R.notReceived(nameFor(next.customerId, lang), money(next.amount));
+  if (next.customerId) app.udhaarOffer = next;
+  render();
+  await sayAloud(app.reply, lang);
+  // Voice-first: wait for "haan" or "nahi" without a tap.
+  if (app.udhaarOffer && canListen() && navigator.onLine) listenAfterPause();
+  else if (!next.customerId) await askNextUnpaid();
+}
+
+async function putOnUdhaar(entryId, heard = '') {
+  const lang = app.lang;
+  const R = replies(lang);
+  const e = L.findEntry(app.state, entryId);
+  try {
+    app.state = moveToUdhaar(app.state, entryId, { now: new Date(), heard }).state;
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  persist();
+  const bal = L.balanceOf(app.state, e.customerId);
+  app.reply = `${R.movedToUdhaar} ${R.balance(nameFor(e.customerId, lang), bal / 100)}`; // rupees as a number, like dialog.js
+  app.udhaarOffer = null;
+  render();
+  await sayAloud(app.reply, lang);
+}
+
+// "haan" / "nahi" to "…nahi aaye, udhaar mein daal doon?". Anything else is a new sentence.
+async function answerUdhaarOffer(heard) {
+  const offer = app.udhaarOffer;
+  const yn = parseYesNo(heard);
+  if (yn.answer === 'yes') { await putOnUdhaar(offer.entryId, heard); await askNextUnpaid(); return true; }
+  if (yn.answer === 'no') {
+    app.udhaarOffer = null;
+    app.reply = replies(app.lang).leftAsIs;
+    render();
+    await sayAloud(app.reply, app.lang);
+    await askNextUnpaid();
+    return true;
+  }
+  app.udhaarOffer = null;
+  return false;
+}
+
+function demoPanelHtml() {
+  const u = t();
+  return `<details class="demo-panel" open><summary>${esc(u.demoTitle)}</summary>
+    <div class="demo-row"><input id="demoAmount" type="number" inputmode="numeric" value="38" aria-label="₹">
+      <button type="button" data-action="demo-soundbox">${esc(u.demoSoundbox)}</button></div>
+    <textarea id="demoSms" rows="2" placeholder="${esc(u.demoSms)}"></textarea>
+    <div class="demo-row"><button type="button" data-action="demo-bank">${esc(u.demoBank)}</button>
+      <button type="button" data-action="reset">${esc(u.reset)}</button></div>
+  </details>`;
+}
+
+// The soundbox line is spoken by the phone itself, then read back through the same
+// parser a live soundbox would go through.
+async function demoSoundbox() {
+  const amt = Number($('demoAmount')?.value);
+  if (!(amt > 0)) return;
+  const line = `PhonePe par ${amt} rupaye prapt hue`;
+  await sayAloud(line, 'hi');
+  const heard = parseSoundbox(line);
+  if (heard) await announceArrival({ amount: heard.amount, source: 'soundbox', app: heard.app });
+}
+
+// For the Android app (Trupti's native.js): payment alerts and SMS come in as raw text.
+//   window.BolKhata.onPaymentText(JSON.stringify({ source: 'notification' | 'sms', pkg, title, text, at }))
+window.BolKhata = {
+  onPaymentText(raw) {
+    let msg;
+    try { msg = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { return false; }
+    if (!msg) return false;
+    if (msg.source === 'sms') {
+      const m = parseBankSms(msg.text || msg.body);
+      if (m) announceArrival({ amount: m.amount, source: 'sms', payer: m.payer, ref: m.ref });
+      return Boolean(m);
+    }
+    const a = parsePaymentAlert({ app: msg.pkg || msg.packageName || '', title: msg.title || '', text: msg.text || '' });
+    if (a) announceArrival({ amount: a.amount, source: 'alert', payer: a.payer, ref: a.ref, app: a.app });
+    return Boolean(a);
+  },
+  bankCheck: (smsText) => runBankCheck(smsText),
+};
+
+// ---------- AI fallback (server.js + llm.js, only with LLM_API_KEY) ----------
+
+app.ai = false;
+fetch('/api/health').then((r) => (r.ok ? r.json() : null)).then((h) => { app.ai = Boolean(h?.llm); }).catch(() => {});
+
+async function askAi(heard, lang) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch('/api/parse', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
+      body: JSON.stringify({ text: heard, context: aiContext(app.state) }),
+    });
+    const body = await res.json();
+    const p = body?.ok ? fromAi(body.result, app.state, lang) : null;
+    if (!p) return null;
+    const out = respondParsed(app.state, heard, p, { now: new Date(), lang });
+    return out.notUnderstood ? null : out;
+  } catch {
+    return null; // offline, slow or failed: keep "didn't understand"
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// After the app speaks, wait a moment before listening, so the mic does not catch the
+// end of the app's own voice (or the room's echo of it) as an answer.
+const ECHO_PAUSE_MS = 400;
+function listenAfterPause() {
+  setTimeout(() => { if (app.status === 'idle' && !app.listening) startListening(); }, ECHO_PAUSE_MS);
 }
 
 function startListening() {
@@ -830,10 +1144,17 @@ document.addEventListener('click', (event) => {
   } else if (action === 'save') onSave();
   else if (action === 'cancel') onCancel();
   else if (action === 'reload') location.reload();
+  else if (action === 'to-udhaar') putOnUdhaar(el.dataset.entry);
+  else if (action === 'drive-connect') connectDrive();
+  else if (action === 'drive-sync') syncNow({ interactive: true });
+  else if (action === 'drive-off') disconnectDrive();
+  else if (action === 'demo-soundbox') demoSoundbox();
+  else if (action === 'demo-bank') runBankCheck($('demoSms')?.value || '');
   else if (action === 'paid-all') editCard((req) => { req.paidMode = 'all'; });
   else if (action === 'paid-none') editCard((req) => { Object.assign(req, { paidMode: 'none', paid: 0 }); });
   else if (action === 'empty') {
     if (window.confirm(t().emptyConfirm)) {
+      if (app.drive.linked) disconnectDrive(); // a fresh khata must not merge with the old one on Drive
       app.state = L.emptyState();
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '', view: 'home' });
@@ -842,6 +1163,7 @@ document.addEventListener('click', (event) => {
   }
   else if (action === 'reset') {
     if (window.confirm(t().resetConfirm)) {
+      if (app.drive.linked) disconnectDrive(); // a fresh khata must not merge with the old one on Drive
       app.state = buildSampleState(new Date());
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
@@ -954,20 +1276,3 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Offline copy not set up:', err));
 }
-
-// Digits on screen follow the language: ₹१,२०० in हिन्दी and मराठी, ₹1,200 in English.
-// Display only: stored numbers, typed boxes and the sentence as heard stay unchanged.
-const DEVANAGARI_DIGITS = '०१२३४५६७८९';
-const KEEP_DIGITS = '.heard, input, textarea, .version';
-function localDigits(root) {
-  if (app.lang === 'en') return;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (!/[0-9]/.test(n.nodeValue) || n.parentElement?.closest(KEEP_DIGITS)) continue;
-    n.nodeValue = n.nodeValue.replace(/[0-9]/g, (d) => DEVANAGARI_DIGITS[d]);
-  }
-}
-new MutationObserver((changes) => {
-  for (const c of changes) localDigits(c.target.nodeType === 1 ? c.target : c.target.parentNode || document.body);
-}).observe(document.body, { childList: true, subtree: true, characterData: true });
-localDigits(document.body);

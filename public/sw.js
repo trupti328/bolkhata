@@ -6,7 +6,7 @@
 // a file, the "fetch" event below decides where the answer comes from.
 
 // Change this name when the list of files changes, so old copies are thrown away.
-const CACHE = 'bolkhata-v7';
+const CACHE = 'bolkhata-v10';
 
 // Every file the app needs to start. Paths are relative to this file, so the
 // same list works on localhost and on GitHub Pages (/bolkhata/).
@@ -30,6 +30,19 @@ const FILES = [
   './lib/lang.js',
   './lib/ledger.js',
   './lib/parser.js',
+  './lib/money-text.js',
+  './lib/sms.js',
+  './lib/alerts.js',
+  './lib/soundbox.js',
+  './lib/reconcile.js',
+  './lib/payments.js',
+  './lib/ai.js',
+  './lib/sync.js',
+  './lib/drive-config.js',
+  './drive.js',
+  './screen.html',
+  './screen.js',
+  './screen.css',
   './lib/replies.js',
   './lib/seed.js',
   './lib/storage.js',

@@ -24,9 +24,11 @@ export function emptyState() {
   return { version: 1, seq: 0, items: [], customers: [], entries: [] };
 }
 
+// idTag: set on a device once its khata syncs with Google Drive, so two phones adding
+// entries at the same time never make the same id ("e57a3" on one, "e57k9" on the other).
 function nextId(state, prefix) {
   const seq = state.seq + 1;
-  return [{ ...state, seq }, `${prefix}${seq}`];
+  return [{ ...state, seq }, `${prefix}${seq}${state.idTag || ''}`];
 }
 
 export const findItem = (state, id) => state.items.find((i) => i.id === id);
@@ -80,7 +82,8 @@ function priceLine(state, line) {
 }
 
 // paid: whole paise, or 'all' for a fully paid (cash) sale.
-export function quoteSale(state, { customerId = null, lines = [], paid: paidIn }) {
+// via: 'upi' when the money came by UPI (kept so payments can be checked later); cash has no via.
+export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, via }) {
   if (!lines.length) throw new LedgerError('no_items');
   const priced = lines.map((line) => priceLine(state, line));
   const total = priced.reduce((sum, l) => sum + l.amount, 0);
@@ -90,16 +93,45 @@ export function quoteSale(state, { customerId = null, lines = [], paid: paidIn }
   if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
   const udhaar = total - paid;
   if (udhaar > 0 && !customerId) throw new LedgerError('udhaar_needs_customer');
-  return { type: 'sale', customerId, lines: priced, total, paid, udhaar };
+  return { type: 'sale', customerId, lines: priced, total, paid, udhaar, ...(via === 'upi' && paid > 0 ? { via } : {}) };
 }
 
-export function quotePayment(state, { customerId, amount }) {
+export function quotePayment(state, { customerId, amount, via }) {
   if (!findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
   if (!Number.isInteger(amount) || amount <= 0) throw new LedgerError('bad_amount', amount);
   const owed = balanceOf(state, customerId);
   // Paying more than is owed is allowed (an advance) but flagged so the app can ask first.
-  return { type: 'payment', customerId, amount, advance: Math.max(0, amount - Math.max(owed, 0)) };
+  return { type: 'payment', customerId, amount, advance: Math.max(0, amount - Math.max(owed, 0)), ...(via === 'upi' ? { via } : {}) };
 }
+
+// Udhaar with no goods named: "Sunita ka 50 udhaar likh do" (an old debt, or a loan).
+export function quoteUdhaar(state, { customerId, amount }) {
+  if (!findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
+  if (!Number.isInteger(amount) || amount <= 0) throw new LedgerError('bad_amount', amount);
+  return { type: 'opening_balance', customerId, amount, added: true }; // added: said today, shown in the list
+}
+
+// The same sale at its original prices with a different amount paid (no via:
+// money that never came is not UPI). Used when an unpaid UPI sale becomes udhaar.
+export function quoteSaleAt(sale, paid) {
+  if (!Number.isInteger(paid) || paid < 0 || paid > sale.total) throw new LedgerError('bad_paid', paid);
+  const udhaar = sale.total - paid;
+  if (udhaar > 0 && !sale.customerId) throw new LedgerError('udhaar_needs_customer');
+  return { type: 'sale', customerId: sale.customerId, lines: sale.lines.map((l) => ({ ...l })), total: sale.total, paid, udhaar };
+}
+
+// Money that arrived by UPI, as a soundbox, a payment-app alert or a bank SMS reported it.
+// It changes no balance by itself: reconcile.js matches it to the sales and payments.
+export const ARRIVAL_SOURCES = ['soundbox', 'alert', 'sms', 'voice']; // voice: the owner said it came
+export function quoteArrival({ amount, source, payer = null, ref = null, app = null }) {
+  if (!Number.isInteger(amount) || amount <= 0) throw new LedgerError('bad_amount', amount);
+  if (!ARRIVAL_SOURCES.includes(source)) throw new LedgerError('bad_source', source);
+  return { type: 'upi_in', amount, source, ...(payer ? { payer } : {}), ...(ref ? { ref } : {}), ...(app ? { app } : {}) };
+}
+
+// A bank check was done (the day's bank SMS were read): after it, a UPI sale with
+// no money behind it is "not received", not "waiting".
+export const quoteBankCheck = () => ({ type: 'bank_check' });
 
 export function quoteStockIn(state, { lines = [], cost = null }) {
   if (!lines.length) throw new LedgerError('no_items');
@@ -238,17 +270,19 @@ export function isSameDay(iso, now) {
 
 // "Today's sales" is the value of goods sold today, paid or on udhaar.
 export function dayStats(state, now = new Date()) {
-  const stats = { sales: 0, cash: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0 };
+  const stats = { sales: 0, cash: 0, upi: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0 };
   for (const e of activeEntries(state)) {
     if (!isSameDay(e.at, now)) continue;
     if (e.type === 'sale') {
       stats.sales += e.total;
-      stats.cash += e.paid;
+      if (e.via === 'upi') stats.upi += e.paid; else stats.cash += e.paid;
       stats.newUdhaar += e.udhaar;
       stats.saleCount += 1;
     } else if (e.type === 'payment') {
-      stats.cash += e.amount;
+      if (e.via === 'upi') stats.upi += e.amount; else stats.cash += e.amount;
       stats.paymentCount += 1;
+    } else if (e.type === 'opening_balance' && e.added) {
+      stats.newUdhaar += e.amount;
     }
   }
   return stats;
@@ -279,7 +313,7 @@ export function visibleEntries(state, { customerId = null, limit = Infinity } = 
   const list = [];
   for (let i = state.entries.length - 1; i >= 0 && list.length < limit; i -= 1) {
     const e = state.entries[i];
-    if (e.type === 'reversal' || e.type.startsWith('opening')) continue;
+    if (e.type === 'reversal' || (e.type.startsWith('opening') && !e.added)) continue;
     if (customerId && e.customerId !== customerId) continue;
     list.push({ entry: e, reversed: reversed.has(e.id) });
   }
