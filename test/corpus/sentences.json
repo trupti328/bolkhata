@@ -316,7 +316,18 @@
     "lang": "hi",
     "source": "judge-sim-2026-12-12 #20",
     "expect": {
-      "ask": true
+      "save": {
+        "customer": "Sunita Deshmukh",
+        "total": 50,
+        "paid": 0,
+        "udhaar": 50,
+        "bal": {
+          "Sunita Deshmukh": 50
+        },
+        "stock": {
+          "atta": -1
+        }
+      }
     }
   },
   {
@@ -1213,7 +1224,7 @@
     "lang": "en",
     "source": "judge-sim-2026-12-12 #90",
     "expect": {
-      "answer": "ask_today"
+      "answer": "ask_day_summary"
     }
   },
   {
@@ -2585,12 +2596,15 @@
     "expect": {
       "save": {
         "customer": "Ramesh Gupta",
-        "bal": {},
+        "bal": {
+          "Ramesh Gupta": 45
+        },
         "stock": {
           "cheeni": -2
         },
         "total": 90,
-        "paid": 90
+        "paid": 45,
+        "udhaar": 45
       }
     },
     "then": [
@@ -3977,7 +3991,18 @@
     "lang": "hi",
     "source": "judge-sim-2026-12-12 #20 [Devanagari]",
     "expect": {
-      "ask": true
+      "save": {
+        "customer": "Sunita Deshmukh",
+        "total": 50,
+        "paid": 0,
+        "udhaar": 50,
+        "bal": {
+          "Sunita Deshmukh": 50
+        },
+        "stock": {
+          "atta": -1
+        }
+      }
     },
     "twinOf": "Sunita ne ek kilo atta 50 ka liya udhaar"
   },
@@ -6016,12 +6041,15 @@
     "expect": {
       "save": {
         "customer": "Ramesh Gupta",
-        "bal": {},
+        "bal": {
+          "Ramesh Gupta": 45
+        },
         "stock": {
           "cheeni": -2
         },
         "total": 90,
-        "paid": 90
+        "paid": 45,
+        "udhaar": 45
       }
     },
     "then": [

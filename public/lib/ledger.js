@@ -78,6 +78,12 @@ function priceLine(state, line) {
     return { itemId: item.id, q: Math.round((line.amount * Q) / unitPrice), unitPrice, amount: line.amount };
   }
   if (!Number.isInteger(line.q) || line.q <= 0) throw new LedgerError('bad_quantity', line);
+  // "teen sabun 35 mein": a price said for this quantity is kept exactly as said, so the
+  // bill is never ₹35.01 from a rate rounded to whole paise.
+  if (line.amount != null) {
+    if (!Number.isInteger(line.amount) || line.amount <= 0) throw new LedgerError('bad_amount', line);
+    return { itemId: item.id, q: line.q, unitPrice: Math.max(1, Math.round((line.amount * Q) / line.q)), amount: line.amount };
+  }
   return { itemId: item.id, q: line.q, unitPrice, amount: lineAmount(line.q, unitPrice) };
 }
 
@@ -209,6 +215,12 @@ export function reverse(state, entryId, { now = new Date(), heard = '' } = {}) {
   if (!target || target.type === 'reversal') throw new LedgerError('cannot_reverse', entryId);
   if (isReversed(state, entryId)) throw new LedgerError('already_reversed', entryId);
   return record(state, { type: 'reversal', reverses: entryId }, { now, heard });
+}
+
+// The shop as if an entry were already cancelled, for showing a correction before it is
+// saved ("sau nahi, dedh sau tha": the balance without the old 100). Nothing is saved.
+export function withoutEntry(state, entryId) {
+  try { return reverse(state, entryId).state; } catch { return state; }
 }
 
 // A correction cancels the old entry and records the new one, linked to it.
@@ -379,7 +391,9 @@ export function lastCorrectable(state, { customerId = null } = {}) {
   for (let i = state.entries.length - 1; i >= 0; i -= 1) {
     const e = state.entries[i];
     if (customerId && e.customerId !== customerId) continue;
-    if (['sale', 'payment', 'return', 'stock_in', ...(customerId ? ['opening_balance'] : [])].includes(e.type) && !reversed.has(e.id) && (e.type !== 'opening_balance' || e.added)) return e;
+    // Udhaar said by voice today ("Sunita ka 50 udhaar likh do") is the last entry too, so
+    // "pichla galat" undoes it; balances brought in from an old khata (not added) are not.
+    if (['sale', 'payment', 'return', 'stock_in', 'opening_balance'].includes(e.type) && !reversed.has(e.id) && (e.type !== 'opening_balance' || e.added)) return e;
   }
   return null;
 }

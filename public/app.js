@@ -745,8 +745,9 @@ function renderSheet() {
   }
   if (!p.draft && !p.error && p.req.intent !== 'remove') p = app.pending = refresh(app.state, p);
   const u = t();
-  const s = app.state;
   const { req, draft: d } = p;
+  // Fixing the last entry: balances on the card leave the old entry out.
+  const s = req.correctionOf ? L.withoutEntry(app.state, req.correctionOf) : app.state;
   sheet.hidden = false;
 
   if (req.intent === 'remove') {
@@ -756,6 +757,12 @@ function renderSheet() {
 
   const isReturn = req.intent === 'return';
   let html = `<h3>${isReturn ? u.returnTitle : u.confirmTitle}</h3>${req.heard ? `<p class="heard">“${esc(req.heard)}”</p>` : ''}`;
+  // The money comes first, so the numbers to check are seen without scrolling the card.
+  if (d && req.intent === 'sale') html += `<div class="totals"><div>${u.total}<b>${rupee(d.total)}</b>${d.discount ? `<small>${rupee(d.subtotal)} − ${rupee(d.discount)}</small>` : ''}</div><div>${u.paid}<b>${rupee(d.paid)}</b>${d.upiPaid != null && d.upiPaid < d.paid ? `<small>UPI ${rupee(d.upiPaid)} + ${rupee(d.paid - d.upiPaid)}</small>` : ''}</div><div class="${d.udhaar ? 'red' : ''}">${u.udhaar}<b>${rupee(d.udhaar)}</b></div></div>`;
+  if (d && req.intent === 'payment') html += `<div class="totals"><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div></div>`;
+  // Udhaar said by voice ("Sunita ka 300 udhaar likh do"): the amount and what they will owe.
+  if (d && req.intent === 'udhaar_add') html += `<div class="totals"><div class="red">${u.udhaar}<b>${rupee(d.amount)}</b></div><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) + d.amount)}</b></div></div>`;
+  if (d && isReturn) html += `<div class="totals"><div>${u.returnAmount}<b>${rupee(d.amount)}</b></div>${d.customerId && d.refund === 'udhaar' ? `<div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div>` : ''}</div>`;
   if (req.intent !== 'stock_in') {
     html += `<div class="field"><label for="cardCustomer">${u.customer}</label><select id="cardCustomer" data-field="customer">${customerOptions(req, req.intent === 'sale' || isReturn)}</select>`;
     if (req.customer?.status === 'new') {
@@ -795,16 +802,13 @@ function renderSheet() {
     html += req.discount != null
       ? `<div class="field"><label for="cardDiscount">${u.discount} (₹)</label><input id="cardDiscount" type="number" inputmode="decimal" min="0" data-field="discount" value="${req.discount / 100}"></div>`
       : `<button type="button" class="text-btn" data-action="add-discount">${esc(u.addDiscount)}</button>`;
-    if (d) html += `<div class="totals"><div>${u.total}<b>${rupee(d.total)}</b>${d.discount ? `<small>${rupee(d.subtotal)} − ${rupee(d.discount)}</small>` : ''}</div><div>${u.paid}<b>${rupee(d.paid)}</b>${d.upiPaid != null && d.upiPaid < d.paid ? `<small>UPI ${rupee(d.upiPaid)} + ${rupee(d.paid - d.upiPaid)}</small>` : ''}</div><div class="${d.udhaar ? 'red' : ''}">${u.udhaar}<b>${rupee(d.udhaar)}</b></div></div>`;
   }
   if (isReturn) {
     const pick = (mode, label) => `<button type="button" class="quick" data-action="refund-${mode}" aria-pressed="${req.refund === mode}">${esc(label)}</button>`;
     html += `<div class="refund-row">${req.customer ? pick('udhaar', u.refundUdhaar) : ''}${pick('cash', u.refundCash)}</div>`;
-    if (d) html += `<div class="totals"><div>${u.returnAmount}<b>${rupee(d.amount)}</b></div>${d.customerId && d.refund === 'udhaar' ? `<div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div>` : ''}</div>`;
   }
-  if (req.intent === 'payment') {
+  if (req.intent === 'payment' || req.intent === 'udhaar_add') {
     html += `<div class="field"><label for="cardAmount">${u.amount} (₹)</label><input id="cardAmount" type="number" inputmode="decimal" min="0" data-field="amount" value="${req.amount != null ? req.amount / 100 : ''}"></div>`;
-    if (d) html += `<div class="totals"><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div></div>`;
   }
   if (req.intent === 'stock_in') {
     html += `<div class="field"><label for="cardCost">${u.cost} (₹)</label><input id="cardCost" type="number" inputmode="decimal" min="0" data-field="cost" value="${req.cost != null ? req.cost / 100 : ''}"></div>`;
@@ -854,6 +858,7 @@ function onCardChange(event) {
     if (field === 'customer') req.customer = el.value === '' ? null : el.value === 'new' ? req.customer : { status: 'matched', id: el.value };
     if (field === 'item') req.lines[i] = { ...req.lines[i], itemId: el.value || null, spoken: '' };
     if (field === 'q') req.lines[i] = { ...req.lines[i], q: num > 0 ? Math.round(num * L.Q) : null, amount: null };
+    if (field === 'item' || field === 'q') req.billTotal = null; // the bill said was for the old goods
     if (field === 'paid' && num >= 0) Object.assign(req, { paidMode: num === 0 ? 'none' : 'amount', paid: Math.round(num * 100) });
     if (field === 'amount') req.amount = num > 0 ? Math.round(num * 100) : null;
     if (field === 'cost') req.cost = num >= 0 ? Math.round(num * 100) : null;

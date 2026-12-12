@@ -1,0 +1,20 @@
+{
+  "name": "bolkhata-android",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BolKhata as an Android app (Capacitor), built from the website in ../public.",
+  "scripts": {
+    "refresh": "node refresh-web.mjs",
+    "sync": "node refresh-web.mjs && cap sync android",
+    "test": "node --test tests/pay.test.mjs tests/panel.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor-community/speech-recognition": "file:plugins/speech-recognition",
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}
