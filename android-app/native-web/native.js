@@ -263,6 +263,16 @@
     };
   }
 
+  // ---------- Google Drive sign-in ----------
+  // Google blocks its website sign-in popup inside the app, so drive.js asks here
+  // instead: the phone's own account picker (GoogleDrivePlugin.java). Resolves
+  // { accessToken, expiresIn }. Not interactive = only if the shopkeeper already said yes.
+  var drive = cap.registerPlugin('GoogleDrive');
+  window.BolKhataNative = window.BolKhataNative || {};
+  window.BolKhataNative.getGoogleToken = function (opts) {
+    return drive.getToken({ scope: opts && opts.scope, interactive: Boolean(opts && opts.interactive) });
+  };
+
   // The website's offline copy (service worker) is not needed in the app:
   // a new version arrives as a new APK. Skip it so old cached files never show.
   if (navigator.serviceWorker) {
