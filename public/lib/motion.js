@@ -8,6 +8,7 @@ export const reduced = () => typeof matchMedia === 'function' && matchMedia('(pr
 // so the current value lives here, keyed by name, and each frame finds the element again.
 const shown = new Map();
 const frames = new Map();
+const settle = new Map();
 
 export function countUp(root, format) {
   root.querySelectorAll('[data-count]').forEach((el) => {
@@ -15,7 +16,9 @@ export function countUp(root, format) {
     const to = Number(el.dataset.value) || 0;
     const from = shown.has(key) ? shown.get(key) : to; // first sight: no roll
     cancelAnimationFrame(frames.get(key));
-    if (from === to || reduced()) { shown.set(key, to); el.textContent = format(to); return; }
+    clearTimeout(settle.get(key));
+    // A page in the background gets no animation frames: show the real figure at once.
+    if (from === to || reduced() || document.hidden) { shown.set(key, to); el.textContent = format(to); return; }
     el.textContent = format(from);
     const start = performance.now();
     const ms = 350;
@@ -31,6 +34,13 @@ export function countUp(root, format) {
       else frames.delete(key);
     };
     frames.set(key, requestAnimationFrame(step));
+    // If frames stop (the app went to the background mid-roll), the figure still lands on the truth.
+    settle.set(key, setTimeout(() => {
+      cancelAnimationFrame(frames.get(key));
+      shown.set(key, to);
+      const node = root.querySelector(`[data-count="${key}"]`);
+      if (node) node.textContent = format(to);
+    }, ms + 200));
   });
 }
 
@@ -62,5 +72,8 @@ export function freshness(windowMs = 2200) {
 export function swap(update, direction = 0) {
   if (!document.startViewTransition || reduced()) { update(); return; }
   document.documentElement.dataset.dir = direction > 0 ? 'fwd' : direction < 0 ? 'back' : 'none';
-  document.startViewTransition(update);
+  const t = document.startViewTransition(update);
+  // A newer transition (a quick second tap) skips this one: expected, not an error.
+  t.ready?.catch(() => {});
+  t.finished?.catch(() => {});
 }

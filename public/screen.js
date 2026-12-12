@@ -117,7 +117,11 @@ function columnHtml(side, title, sub, lines, emptyText) {
 function render({ animate = false } = {}) {
   // A change from the phone: let the rows glide to their new places (a UPI line moves
   // from "still out" to "came in" when its money is seen). Same-page update otherwise.
-  if (animate && document.startViewTransition && !document.hidden && !reduced()) document.startViewTransition(draw);
+  if (animate && document.startViewTransition && !document.hidden && !reduced()) {
+    const t = document.startViewTransition(draw);
+    t.ready?.catch(() => {}); // skipped by a newer one: expected
+    t.finished?.catch(() => {});
+  }
   else draw();
 }
 
