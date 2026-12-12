@@ -188,7 +188,8 @@ const EVERYONE = keySet(['sabka', 'sabke', 'sabki', 'sabhi', 'sabhika', 'sabhike
 const NAMES = keySet(['naam', 'nam', 'naav', 'nav', 'nave', 'names', 'name', 'list', 'yadi', 'suchi']);
 // Words that really mean udhaar. ("baaki" alone can also mean "left over".)
 const CREDIT = keySet(['udhaar', 'udhar', 'udhaari', 'udhari', 'credit', 'account', 'क्रेडिट', 'khata', 'khate', 'khaate']);
-const PRICE = keySet(['daam', 'dam', 'rate', 'रेट', 'प्राइस', 'bhav', 'bhaav', 'kimat', 'keemat', 'price', 'cost', 'costs']);
+// 'ret' is रेट, "rate" as Hindi speech recognition writes it.
+const PRICE = keySet(['daam', 'dam', 'rate', 'ret', 'रेट', 'प्राइस', 'bhav', 'bhaav', 'kimat', 'keemat', 'price', 'cost', 'costs']);
 // "gehu kitne ka hai?", "गहू कितीला?", "how much is wheat?": the price, not the stock.
 const HOW_MUCH = keySet(['kitne', 'kitna', 'kitni', 'kiti']);
 const FOR_PRICE = keySet(['ka', 'ki', 'ke', 'la', 'is', 'are', 'for']);
@@ -214,6 +215,9 @@ const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 
 // Not in YES on purpose: "hmm" is someone thinking, not agreeing, and must never save an entry.
 const NO = keySet(['nahi', 'nahin', 'nai', 'na', 'naa', 'nako', 'galat', 'ruko', 'ruk', 'cancel', 'mat', 'no', 'nope', 'wrong', 'chukicha', 'chuk', 'thamb']);
 const CONNECT = keySet(['ka', 'ki', 'ke', 'chi', 'cha', 'che', 'chya', 'of', 'vala', 'vali', 'vale', 'wala', 'wali', 'wale']);
+const WALA = keySet(['vala', 'vali', 'vale', 'valya', 'wala', 'wali', 'wale', 'walya']);
+// Words a Hindi noun takes its oblique form before (आटे का, आटे में).
+const OBLIQUE_NEXT = keySet(['ka', 'ki', 'ke', 'ko', 'se', 'men', 'mein', 'me', 'par', 'pe', 'tak', 'vala', 'vali', 'vale', 'wala', 'wali', 'wale']);
 const PARTICLES = keySet(['ne', 'ko', 'ka', 'ki', 'ke', 'la', 'se', 'kade', 'ji', 'jine', 'chya']);
 // "Mehta bhai ne", "Mehta aunty ne": a title between a name and ne/ko is skipped.
 const TITLES = keySet(['ji', 'bhai', 'bhaiya', 'didi', 'tai', 'akka', 'kaka', 'kaki', 'kaku', 'mausi', 'mavshi', 'mama', 'mami', 'saab', 'sahab',
@@ -303,6 +307,12 @@ function buildLexicon(state) {
     for (const w of words) {
       const keys = tokenize(w).map((t) => t.key);
       if (keys.length) phrases.push({ itemId: item.id, keys, fuzzy: main.has(w) });
+      // Hindi oblique case: आटा -> आटे before का/में/से ("आटे का रेट"). Only before such a
+      // word (tag() checks), since "aate" alone is also "come" (आते).
+      const last = keys[keys.length - 1];
+      if (main.has(w) && last?.length >= 3 && last.endsWith('a')) {
+        phrases.push({ itemId: item.id, keys: [...keys.slice(0, -1), `${last.slice(0, -1)}e`], fuzzy: false, oblique: true });
+      }
     }
   }
   phrases.sort((a, b) => b.keys.length - a.keys.length);
@@ -417,7 +427,8 @@ function tag(tokens, lex) {
       if (slice.length < p.keys.length || slice.some((_, j) => tags[i + j])) continue;
       // A customer's name only matches an item exactly: "Anil" is never "aayil" (oil).
       const fuzzyOk = (key, word) => key === word || (p.fuzzy && !lex.names.has(key) && !ENGLISH.has(key) && !EN_COMMON.has(key) && !SOLD.has(key) && !PAID.has(key) && !STOCK_IN.has(key) && !NOT_CAME.has(key) && close(key, word));
-      const ok = p.keys.length === 1 ? fuzzyOk(slice[0].key, p.keys[0]) : slice.every((t, j) => t.key === p.keys[j]);
+      const ok = (p.keys.length === 1 ? fuzzyOk(slice[0].key, p.keys[0]) : slice.every((t, j) => t.key === p.keys[j]))
+        && (!p.oblique || OBLIQUE_NEXT.has(tokens[i + p.keys.length]?.key));
       if (ok) {
         const item = { type: 'item', itemId: p.itemId, start: i, end: i + p.keys.length };
         for (let j = i; j < item.end; j += 1) tags[j] = item;
@@ -435,6 +446,13 @@ function tag(tokens, lex) {
     const base = ITEM_ENDINGS.filter((e) => key.endsWith(e)).map((e) => key.slice(0, -e.length)).find((b) => b.length >= 3);
     const p = base && lex.phrases.find((ph) => ph.keys.length === 1 && (ph.fuzzy ? close(base, ph.keys[0]) : base === ph.keys[0]));
     if (p) tags[i] = { type: 'item', itemId: p.itemId, start: i, end: i + 1 };
+  }
+  // "चावल वाले शर्मा जी", "doodh wala": goods + वाला describe a person (the rice seller),
+  // not goods in the entry. ("चीनी वाला पैकेट" keeps the sugar: a unit comes next.)
+  for (const t of new Set(tags.filter((x) => x?.type === 'item'))) {
+    if (WALA.has(tokens[t.end]?.key) && tags[t.end + 1]?.type !== 'unit') {
+      for (let j = t.start; j < t.end; j += 1) tags[j] = { type: 'describes' };
+    }
   }
   // "cheeni nahi, chawal diya", "No sugar today, ... two kilos of rice": goods ruled out
   // while other goods are named are not part of the entry. (With nothing else named,
@@ -654,6 +672,8 @@ function findSupplier(text, tokens, tags) {
     const itemInName = (it, outer) => it?.type === 'item' && nameWord(outer);
     if (SUPPLIER_BEFORE.has(tokens[i].key) && !/^she$/i.test(tokens[i].raw)) {
       from = i;
+      // A title between the name and "se" belongs to the name: "शर्मा जी से", "Patil saab se".
+      if (TITLES.has(tokens[from - 1]?.key) && !tags[from - 1] && nameWord(from - 2)) from -= 1;
       while (i - from < 4) {
         if (nameWord(from - 1)) from -= 1;
         else if (from < i && itemInName(tags[from - 1], tags[from - 1]?.start - 1)) from = tags[from - 1].start;

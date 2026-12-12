@@ -5,7 +5,7 @@
 // Nothing here writes: entries are made by voice on the phone.
 import * as L from './lib/ledger.js';
 import { reconcile } from './lib/reconcile.js';
-import { rupee, qty, itemName, personName, timeOf } from './lib/format.js';
+import { rupee, qty, itemName, personName, timeOf, dayOf } from './lib/format.js';
 import { readSaved } from './lib/storage.js';
 import { countUp, freshness, reduced } from './lib/motion.js';
 import { driveAvailable, getToken, readKhata } from './drive.js';

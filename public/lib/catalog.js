@@ -159,7 +159,8 @@ const DAIRY = [
   item('buffalo_milk', 'भैंस का दूध', 'म्हशीचे दूध', 'Buffalo milk', 'litre', ['buffalo milk', 'bhains ka doodh', 'mhashiche dudh', 'mhais dudh']),
   item('cow_milk', 'गाय का दूध', 'गायीचे दूध', 'Cow milk', 'litre', ['cow milk', 'gai ka doodh', 'gayiche dudh', 'gay dudh']),
   item('amul_dahi', 'अमूल दही', 'अमूल दही', 'Amul dahi', 'packet', ['amul dahi', 'amul curd', 'amul masti dahi', 'masti dahi']),
-  item('chhaas', 'छाछ', 'ताक', 'Buttermilk', 'packet', ['chaas', 'chhas', 'chhaas', 'tak', 'taak', 'buttermilk', 'amul chaas', 'amul tak', 'masti chaas']),
+  // Marathi "ताक" is left out: it sounds like Hindi "तक" (until), a word the parser reads.
+  item('chhaas', 'छाछ', 'छास', 'Buttermilk', 'packet', ['chaas', 'chhas', 'chhaas', 'buttermilk', 'amul chaas', 'masti chaas']),
     item('lassi', 'लस्सी', 'लस्सी', 'Lassi', 'packet', ['lassi', 'lasi', 'amul lassi']),
   item('amul_paneer', 'अमूल पनीर', 'अमूल पनीर', 'Amul paneer', 'packet', ['amul paneer', 'amul panir']),
   item('cheese_slice', 'चीज़ स्लाइस', 'चीज स्लाईस', 'Cheese slices', 'packet', ['cheese slice', 'cheese slices', 'slice cheese', 'amul cheese slice', 'britannia cheese slice']),
