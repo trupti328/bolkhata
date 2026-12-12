@@ -229,6 +229,11 @@ if (plugin) {
   plugin.addListener('alert', (a) => {
     raws.push(a);
     render();
+    // Tell the app too, so the khata records the money ("UPI मिला" on the home screen) and the
+    // UPI sale it pays is ticked off. The app's own Test alert is left out.
+    if (a?.package !== 'com.bolkhata.app') {
+      window.BolKhata?.onPaymentText?.(JSON.stringify({ source: 'notification', pkg: a.package, title: a.title, text: a.text, at: a.at }));
+    }
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }); // back from Settings
   setInterval(render, 5000); // statuses change with time (new -> whose?, waiting -> missing)

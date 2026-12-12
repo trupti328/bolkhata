@@ -33,3 +33,7 @@ body.has-pay { grid-template-rows: auto auto 1fr auto auto auto; }
 .pay .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
 .pay .fresh { animation: pay-flash 2.5s ease-out; }
 @keyframes pay-flash { from { background: var(--ok-bg); } to { background: transparent; } }
+
+/* Drive sign-in needs Google's popup, which Google blocks inside an app's WebView. Until the
+   app signs in natively (window.BolKhataNative.getGoogleToken), Drive sync is on the website only. */
+.drive-slot { display: none; }
