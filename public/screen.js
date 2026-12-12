@@ -68,7 +68,7 @@ function entryRow(e, truth) {
     who = u.bank;
   } else return '';
   const st = truth.rows.get(e.id);
-  if (st) badge = `<span class="badge ${st.status}">${u.st[st.status]}</span>`;
+  if (st) badge = `<span class="badge ${st.status}">${u.st[st.status]}</span>${st.shared > 1 && st.status !== 'waiting' ? ` <span class="badge waiting">⚠ ${st.shared}</span>` : ''}`;
   return `<tr class="${e.type}"><td class="time">${esc(timeOf(e.at, lang))}</td><td class="who">${esc(who)}</td><td class="what">${esc(what)}</td><td class="money">${money}</td><td>${badge}</td></tr>`;
 }
 

@@ -19,5 +19,8 @@ export function parsePaymentAlert({ app = '', title = '', text = '' } = {}) {
   const amount = amountIn(s);
   if (!amount) return null;
   const ref = (s.match(/(?:ref(?:\s*no)?|utr|rrn)[\s:.#-]*([0-9]{6,})/i) || [])[1] || null;
-  return { amount, payer: payerIn(s), app: appName(`${app} ${s}`), ref };
+  // Title and text are separate lines on the phone: read the payer from each on its own,
+  // so "Received ₹1 from Anish Kumar" + "Money added to your bank account" stays "Anish Kumar".
+  const payer = payerIn(title) || payerIn(text);
+  return { amount, payer, app: appName(`${app} ${s}`), ref };
 }

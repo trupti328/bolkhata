@@ -6,7 +6,7 @@
 // a file, the "fetch" event below decides where the answer comes from.
 
 // Change this name when the list of files changes, so old copies are thrown away.
-const CACHE = 'bolkhata-v10';
+const CACHE = 'bolkhata-v11';
 
 // Every file the app needs to start. Paths are relative to this file, so the
 // same list works on localhost and on GitHub Pages (/bolkhata/).
@@ -70,7 +70,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   // Only our own files. WhatsApp links and anything else go straight to the internet.
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  // The server's answers (/api/health, /api/parse) are live, never from the offline copy.
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.includes('/api/')) return;
   event.respondWith(answer(request));
 });
 

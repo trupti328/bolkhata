@@ -72,7 +72,7 @@ export function respondParsed(state, heard, p, { now = new Date(), lang = 'hi' }
 
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
-  const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang };
+  const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang };
 
   // Two people in one sentence: never put one person's goods or money on another.
   if (p.multiple && (p.intent === 'sale' || p.intent === 'payment')) {
@@ -126,7 +126,7 @@ function start(state, heard, now, lang, p) {
       return result(state, null, said.join(' '), { show: { view: 'stock' } });
     }
     case 'unsupported':
-      return result(state, null, p.reason === 'return' ? R.noReturns : R.noDiscount);
+      return result(state, null, { return: R.noReturns, discount: R.noDiscount, split: R.noSplit, profit: R.noProfit }[p.reason] || R.notUnderstood);
     case 'help':
       return result(state, null, R.help);
     case 'bank_check':
@@ -147,6 +147,12 @@ function start(state, heard, now, lang, p) {
     }
     case 'ask_today':
       return result(state, null, R.today(stats(state, now)), { show: { view: 'today' } });
+    case 'ask_period': {
+      const days = p.period === 'week' ? [0, 1, 2, 3, 4, 5, 6] : [1];
+      const sum = days.map((d) => L.dayStats(state, new Date(now.getTime() - d * 86_400_000)))
+        .reduce((a, s) => ({ sales: a.sales + s.sales, count: a.count + s.saleCount, udhaar: a.udhaar + s.newUdhaar }), { sales: 0, count: 0, udhaar: 0 });
+      return result(state, null, R.period(p.period, money(sum.sales), sum.count, money(sum.udhaar)), { show: { view: 'today' } });
+    }
     case 'ask_day_summary':
       return result(state, null, R.daySummary(stats(state, now)), { show: { view: 'today' } });
     case 'ask_low_stock': {
@@ -331,7 +337,9 @@ export function buildDraft(state, req) {
     // A price said for the goods ("ek kilo atta 40 rupaye mein") sets that line's rate.
     const lines = reqLines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount }
       : l.priceSaid && l.amount ? { itemId: l.itemId, q: l.q, unitPrice: Math.round((l.amount * L.Q) / l.q) } : { itemId: l.itemId, q: l.q }));
-    const paid = req.paidMode === 'all' ? 'all' : req.paidMode === 'none' ? 0 : req.paid;
+    let paid = req.paidMode === 'all' ? 'all' : req.paidMode === 'none' ? 0 : req.paid;
+    // "50 udhaar, baaki cash": paid = the bill minus what goes on udhaar.
+    if (req.paidMode === 'except') paid = Math.max(L.quoteSale(s, { customerId, lines, paid: 0 }).total - req.udhaarAmount, 0);
     return { state: s, draft: L.quoteSale(s, { customerId, lines, paid, via: req.via }) };
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount, via: req.via }) };
@@ -593,19 +601,22 @@ function entryToReq(state, e) {
     return { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), paidMode, paid: e.paid, via: e.via };
   }
   if (e.type === 'payment') return { intent: 'payment', customer, amount: e.amount, lines: [], via: e.via };
+  if (e.type === 'opening_balance') return { intent: 'udhaar_add', customer, amount: e.amount, lines: [] };
   return { intent: 'stock_in', customer: null, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: e.cost };
 }
 
 export function summarise(state, entry, lang) {
   const who = entry.customerId ? nameOf(state, entry.customerId, lang) : '';
-  if (entry.type === 'payment') return `${who}, ${money(entry.amount)}`;
+  if (entry.type === 'payment' || entry.type === 'opening_balance') return `${who}, ${money(entry.amount)}`;
   const what = lineText(state, entry.lines, lang);
   return entry.type === 'sale' ? `${who ? `${who}, ` : ''}${what}, ${money(entry.total)}` : what;
 }
 
 function startCorrection(state, base, now) {
   const R = replies(base.lang);
-  const last = L.lastCorrectable(state);
+  // "Sunita ka pichla udhaar hata do": that customer's last entry, never someone else's.
+  const named = base.customer?.status === 'matched' ? base.customer.id : null;
+  const last = L.lastCorrectable(state, { customerId: named });
   if (!last) return result(state, null, R.nothingToFix);
   const p = parseUtterance(base.heard, state);
   if (p.correction?.remove) {

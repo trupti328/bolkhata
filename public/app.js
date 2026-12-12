@@ -321,6 +321,8 @@ function entryHtml({ entry: e, reversed }) {
   if (truth) {
     const label = { confirmed: u.stConfirmed, double: u.stDouble, waiting: u.stWaiting, missing: u.stMissing }[truth.status];
     badges += `<span class="badge status-${truth.status}">${esc(label)}</span>`;
+    // Two UPI sales of the same amount and one payment: the oldest got it, but say so.
+    if (truth.shared > 1 && truth.status !== 'waiting') badges += `<span class="badge status-waiting">${esc(u.sameAmount(truth.shared))}</span>`;
     if (truth.status === 'missing' && e.customerId) action = `<button type="button" class="chase" data-action="to-udhaar" data-entry="${e.id}">${esc(u.toUdhaar)}</button>`;
   }
   const today = L.isSameDay(e.at, new Date());
@@ -906,7 +908,7 @@ fetch('/api/health').then((r) => (r.ok ? r.json() : null)).then((h) => { app.ai 
 
 async function askAi(heard, lang) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 5500); // Gemini 2 s + Groq 2 s + network
   try {
     const res = await fetch('/api/parse', {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,

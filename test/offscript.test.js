@@ -178,3 +178,26 @@ test('mentor re-score findings: "mile" is not milk, "pichhle hafte" is not a cor
   assert.match(talk(['Sunita ne do kilo cheeni li, kal deti hai'], s).last, /सही है|कितने पैसे/);
   assert.match(talk(['Sunita ne do kilo cheeni li, kal dega']).last, /पूरा उधार/);
 });
+
+test('Neon re-score findings: split tender, "50 udhaar baaki cash", per-customer undo, yesterday/week, profit', () => {
+  assert.match(talk(['Sunita ne 2 kilo cheeni li, 50 udhaar baaki cash']).last, /कुल 90, 40 मिले, 50 उधार/);
+  const split = talk(['Ramesh Gupta ko 2 kilo cheeni di, 50 PhonePe se aur 40 cash', 'haan']);
+  assert.match(split.said[0], /UPI और नकद/);
+  assert.equal(split.state.entries.length, fresh().entries.length);
+  // Meena's payment is the last entry; "Sunita ka pichla udhaar hata do" must find Sunita's.
+  const s = fresh();
+  const t = talk(['Sunita ka 50 rupaye udhaar likh do', 'haan', 'Meena ne 50 diye', 'haan', 'Sunita ka pichla udhaar hata do'], s);
+  assert.match(t.last, /सुनीता देशमुख, 50/);
+  assert.doesNotMatch(t.last, /मीना/);
+  assert.match(talk(['kal kitna becha']).last, /^कल .* बिक्री हुई/);
+  assert.match(talk(['is hafte ki bikri']).last, /^पिछले 7 दिन/);
+  assert.match(talk(['aaj ka profit kitna hua']).last, /मुनाफ़ा अभी नहीं/);
+});
+
+test('Neon re-score findings: SMS with a "debit fraud" footer is still a credit; alert payer from the title only', async () => {
+  const { parseBankSms } = await import('../public/lib/sms.js');
+  const { parsePaymentAlert } = await import('../public/lib/alerts.js');
+  assert.equal(parseBankSms('Rs.120 credited to A/c XX1234 by UPI Ref 123456789. Not you? To report debit fraud call 1800').amount, 12000);
+  assert.equal(parseBankSms('Rs.250.00 debited from A/c XX1234 and credited to VPA shop@okaxis'), null);
+  assert.equal(parsePaymentAlert({ app: 'net.one97.paytm', title: 'Received ₹1 from Anish Kumar', text: 'Money added to your bank account' }).payer, 'Anish Kumar');
+});

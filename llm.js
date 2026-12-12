@@ -11,7 +11,7 @@
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const GROQ_API = 'https://api.groq.com/openai/v1/chat/completions';
-const TIMEOUT_MS = 2500;
+const TIMEOUT_MS = 2000; // per provider; the app waits up to 5.5 s for both
 
 const env = (...names) => names.map((n) => (process.env[n] || '').trim()).find(Boolean) || '';
 const geminiKey = () => env('GEMINI_API_KEY', 'LLM_API_KEY');

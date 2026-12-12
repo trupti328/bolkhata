@@ -9,10 +9,13 @@ const DEBIT = /\b(debited|spent|withdrawn|sent to|paid to|dr\b|debit)\b/i;
 // One message -> { amount, payer, ref } or null.
 export function parseBankSms(text) {
   const s = String(text || '');
-  if (!CREDIT.test(s)) return null;
-  // Money going out: "Rs 250 debited from A/c XX1234 and credited to VPA shop@okaxis" names
-  // both sides, so any debit wording means it is not money coming in.
-  if (DEBIT.test(s)) return null;
+  const credit = s.search(CREDIT);
+  if (credit < 0) return null;
+  // Money going out names both sides ("Rs 250 debited from A/c XX1234 and credited to VPA
+  // shop@okaxis"): the first of the two words decides. A footer like "to report debit
+  // fraud" after "credited" does not make a credit into a debit.
+  const debit = s.search(DEBIT);
+  if (debit >= 0 && debit < credit) return null;
   const amount = amountIn(s);
   if (!amount) return null;
   const ref = (s.match(/(?:upi\s*ref(?:\s*no)?|ref(?:\s*no)?|rrn|utr)[\s:.#-]*([0-9]{6,})/i) || [])[1] || null;

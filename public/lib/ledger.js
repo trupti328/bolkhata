@@ -321,11 +321,12 @@ export function visibleEntries(state, { customerId = null, limit = Infinity } = 
 }
 
 // The most recent entry that "pichla galat hai" can fix.
-export function lastCorrectable(state) {
+export function lastCorrectable(state, { customerId = null } = {}) {
   const reversed = reversedIds(state);
   for (let i = state.entries.length - 1; i >= 0; i -= 1) {
     const e = state.entries[i];
-    if (['sale', 'payment', 'stock_in'].includes(e.type) && !reversed.has(e.id)) return e;
+    if (customerId && e.customerId !== customerId) continue;
+    if (['sale', 'payment', 'stock_in', ...(customerId ? ['opening_balance'] : [])].includes(e.type) && !reversed.has(e.id) && (e.type !== 'opening_balance' || e.added)) return e;
   }
   return null;
 }

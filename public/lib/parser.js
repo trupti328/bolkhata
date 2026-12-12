@@ -118,6 +118,9 @@ const TIME_SPAN = keySet(['hafte', 'hafta', 'hafteh', 'mahine', 'mahina', 'din',
 // "kal deta hoon", "udya deto": pays later.
 const WHEN_LATER = keySet(['kal', 'udya', 'udyaa', 'parso', 'tomorrow']);
 const WILL_PAY = keySet(['deto', 'deta', 'degi', 'dega', 'denge', 'dein', 'deil', 'detil', 'dyayche', 'pay']);
+const YESTERDAY = keySet(['kal', 'yesterday', 'kaal']);
+const WEEK = keySet(['hafte', 'hafta', 'week', 'aathavda', 'aathavdyat', 'saptah']);
+const PROFIT = keySet(['profit', 'munafa', 'munaafa', 'fayda', 'faayda', 'nafa', 'kamai']);
 const RETURN = keySet(['wapas', 'vapas', 'waapas', 'vaapas', 'wapis', 'vapis', 'return', 'returned', 'returns', 'lautaya', 'lautai', 'lautaye', 'parat', 'parta']);
 const DISCOUNT = keySet(['discount', 'chhoot', 'chhut', 'chut', 'choot', 'concession']);
 const PRICE_FOR = keySet(['mein', 'me', 'main', 'madhe', 'mdhe', 'for', 'at']);
@@ -658,6 +661,12 @@ export function parseUtterance(text, state) {
   if (owes && !result.customer && !hasItems && (has(WHO) || has(PEOPLE) || has(EVERYONE) || has(NAMES))) {
     return { ...result, intent: 'ask_debtors' };
   }
+  // "aaj ka profit kitna": the app knows sales, not profit (purchase costs are often missing).
+  if (has(PROFIT) && (has(QUESTION) || has(TODAY) || has(SHOW)) && !hasItems && !result.customer) return { ...result, intent: 'unsupported', reason: 'profit' };
+  // "kal kitna becha", "is hafte ki bikri": yesterday's or the last 7 days' sales.
+  if (!result.customer && !hasItems && (has(SOLD) || has(SUMMARY)) && (has(YESTERDAY) || has(WEEK)) && !anyMoney.length) {
+    return { ...result, intent: 'ask_period', period: has(WEEK) ? 'week' : 'yesterday' };
+  }
   if (has(TODAY) && has(SUMMARY) && !result.customer) return { ...result, intent: 'ask_day_summary' };
   if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item' };
   if (has(TODAY) && !result.customer && (has(SOLD) || (has(QUESTION) && !has(BALANCE)))) return { ...result, intent: 'ask_today' };
@@ -775,6 +784,22 @@ export function parseUtterance(text, state) {
       lines[0].priceSaid = true;
     }
     const left = money.filter((m) => m !== priceFor);
+    // "50 PhonePe se aur 40 cash": two ways of paying in one sale is not recorded yet.
+    const methods = left.map((m) => {
+      const near = [tokens[m.span.start - 1]?.key, tokens[m.span.end]?.key, tokens[m.span.end + 1]?.key, tokens[m.span.end + 2]?.key];
+      return near.some((k) => UPI.has(k)) ? 'upi' : near.some((k) => CASH.has(k)) ? 'cash' : 'any';
+    });
+    if (methods.includes('upi') && methods.includes('cash')) return { ...result, intent: 'unsupported', reason: 'split' };
+    // "50 udhaar, baaki cash": the number said with udhaar is the udhaar; the rest was paid.
+    const owedMoney = left.find((m) => UDHAAR.has(tokens[m.span.end]?.key) || (tags[m.span.end]?.type === 'money' && UDHAAR.has(tokens[m.span.end + 1]?.key)));
+    if (owedMoney && (has(CASH) || has(UPI) || has(ALL) || keys.has('baaki') || keys.has('baki'))) {
+      result.paidMode = 'except';
+      result.udhaarAmount = owedMoney.paise;
+      if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
+      if (lines.some((l) => l.itemId === null)) result.missing.push('item');
+      if (lines.some((l) => l.itemId !== null && l.q === null && l.amount === null)) result.missing.push('quantity');
+      return result;
+    }
     // "aadha diya" (paid half): a fraction is never a rupee amount. Ask how much was paid.
     const fractionPaid = left.some((m) => m.span.word && m.span.value < 1);
     const paidMoney = fractionPaid ? null : left.find((m) => m.marked) || (left.length === 1 && (has(UDHAAR) || has(PAID)) ? left[0] : null);
