@@ -9,7 +9,7 @@
 // `req` is everything known so far about the entry. Nothing is saved until "haan".
 
 import * as L from './ledger.js';
-import { parseUtterance, isBareNumber, saysPrice, saysDiscount, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone, localFormOf } from './parser.js';
+import { parseUtterance, DIMENSION, isBareNumber, saysPrice, saysQuantity, saysNewCustomer, saysNone, paidWords, saysDiscount, parseYesNo, pickCustomer, parseAmountAnswer, parseQuantityAnswer, parseItemAnswer, toQuantity, hasNumber, isNewName, meansEveryone, localFormOf } from './parser.js';
 import { tokenize, phoneticKey, tidyName } from './text.js';
 import { replies } from './replies.js';
 import { money, qty, itemName, personName, UNIT_LABEL, dateOf, daysUntil } from './format.js';
@@ -24,7 +24,6 @@ const askQuantity = (R, item, lang) => R.askQuantity(itemName(item, lang), UNIT_
 
 export const MAX_QUESTIONS = 2;
 const CANCEL = new Set(['cancel', 'radd', 'rehne', 'rahne', 'chhodo', 'chodo', 'chod', 'band', 'stop', 'jaane'].map(phoneticKey));
-const DIMENSION = { kg: 'mass', g: 'mass', litre: 'volume', ml: 'volume', piece: 'count', dozen: 'count', packet: 'count' };
 
 const result = (state, pending, say, extra = {}) => ({ state, pending, say, ...extra });
 const itemOf = (state, id) => L.findItem(state, id);
@@ -72,7 +71,7 @@ export function respondParsed(state, heard, p, { now = new Date(), lang = 'hi' }
 
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
-  const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang };
+  const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, billTotal: p.billTotal ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang };
 
   // Two people in one sentence: never put one person's goods or money on another.
   if (p.multiple && (p.intent === 'sale' || p.intent === 'payment')) {
@@ -126,7 +125,7 @@ function start(state, heard, now, lang, p) {
       return result(state, null, said.join(' '), { show: { view: 'stock' } });
     }
     case 'unsupported':
-      return result(state, null, { return: R.noReturns, discount: R.noDiscount, split: R.noSplit, profit: R.noProfit }[p.reason] || R.notUnderstood);
+      return result(state, null, { return: R.noReturns, discount: R.noDiscount, split: R.noSplit, profit: R.noProfit, bill: R.noBill }[p.reason] || R.notUnderstood);
     case 'help':
       return result(state, null, R.help);
     case 'bank_check':
@@ -245,7 +244,9 @@ function advance(state, req, questions, now) {
   };
 
   if (req.customer?.status === 'ambiguous') {
-    return ask('customer_choice', R.askWhich(req.customer.ids.map((id) => nameOf(state, id, req.lang))), { candidates: req.customer.ids });
+    const names = req.customer.ids.map((id) => nameOf(state, id, req.lang));
+    const question = req.customer.asNew ? R.askWhichOrNew(names, spokenName(req.customer.asNew, req.lang)) : R.askWhich(names);
+    return ask('customer_choice', question, { candidates: req.customer.ids });
   }
 
   if (req.intent === 'ask_balance') {
@@ -298,7 +299,8 @@ function advance(state, req, questions, now) {
 
   let built;
   try {
-    built = buildDraft(state, req);
+    // A correction is shown against the shop without the old entry.
+    built = buildDraft(req.correctionOf ? L.withoutEntry(state, req.correctionOf) : state, req);
   } catch (err) {
     if (err.code === 'paid_more_than_total') return ask('paid', R.paidTooMuch(money(err.detail.paid), money(err.detail.total)));
     if (err.code === 'udhaar_needs_customer') return ask('customer', R.askUdhaarName);
@@ -335,11 +337,33 @@ export function buildDraft(state, req) {
   });
   if (req.intent === 'sale') {
     // A price said for the goods ("ek kilo atta 40 rupaye mein") sets that line's rate.
-    const lines = reqLines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount }
-      : l.priceSaid && l.amount ? { itemId: l.itemId, q: l.q, unitPrice: Math.round((l.amount * L.Q) / l.q) } : { itemId: l.itemId, q: l.q }));
+    let lines = reqLines.map((l) => (l.q == null ? { itemId: l.itemId, amount: l.amount }
+      : l.priceSaid && l.amount ? { itemId: l.itemId, q: l.q, amount: l.amount } : { itemId: l.itemId, q: l.q }));
+    // "rice and a soap, hundred rupees total": the bill said wins over the list prices, shared
+    // over the lines by their list price (the last line takes the rounding).
+    if (req.billTotal > 0 && lines.length > 1 && lines.every((l) => l.q != null && l.amount == null)) {
+      const listed = L.quoteSale(s, { lines, paid: 'all' }).lines.map((l) => l.amount);
+      const sum = listed.reduce((a, b) => a + b, 0);
+      if (sum > 0 && sum !== req.billTotal) {
+        let left = req.billTotal;
+        const shared = lines.map((l, i) => {
+          const amount = i === lines.length - 1 ? left : Math.round((listed[i] * req.billTotal) / sum);
+          left -= amount;
+          return { ...l, amount };
+        });
+        if (shared.every((l) => l.amount > 0)) lines = shared;
+      }
+    }
     let paid = req.paidMode === 'all' ? 'all' : req.paidMode === 'none' ? 0 : req.paid;
     // "50 udhaar, baaki cash": paid = the bill minus what goes on udhaar.
-    if (req.paidMode === 'except') paid = Math.max(L.quoteSale(s, { customerId, lines, paid: 0 }).total - req.udhaarAmount, 0);
+    if (req.paidMode === 'except') {
+      const total = L.quoteSale(s, { customerId, lines, paid: 0 }).total;
+      // "tel diya, 250 ka, udhaar mein": more udhaar than the bill means the amount was the bill.
+      if (req.udhaarAmount > total && lines.length === 1 && !reqLines[0].priceSaid) {
+        lines[0] = { ...lines[0], amount: req.udhaarAmount };
+        paid = 0;
+      } else paid = Math.max(total - req.udhaarAmount, 0);
+    }
     return { state: s, draft: L.quoteSale(s, { customerId, lines, paid, via: req.via }) };
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount, via: req.via }) };
@@ -426,11 +450,40 @@ function giveUp(state, req) {
 
 function toCard(state, req) {
   let draft = null;
-  try { draft = buildDraft(state, req).draft; } catch { /* incomplete: the card shows what is missing */ }
+  const view = req.correctionOf ? L.withoutEntry(state, req.correctionOf) : state;
+  try { draft = buildDraft(view, req).draft; } catch { /* incomplete: the card shows what is missing */ }
   return result(state, { kind: 'confirm', req, draft, questions: 0, card: true }, replies(req.lang).tooManyQuestions, { card: true });
 }
 
 // ---------- answers to one question ----------
+
+// Details said along with an answer, beyond the question asked.
+function withExtras(state, req, heard) {
+  let next = req;
+  // The answer is read as a whole sentence, so each number keeps one role: in
+  // "पौने दो किलो, सौ दिए बाकी उधार" the 1.75 is the quantity and the 100 is paid.
+  const p = parseUtterance(heard, state);
+  if (['sale', 'payment', 'udhaar_add'].includes(req.intent)) {
+    const c = p.customer;
+    const same = req.customer?.status === 'matched' && req.customer.id === c?.id;
+    if (c?.status === 'matched' && !same) next = { ...next, customer: c };
+  }
+  // "pachas diye aur ek namak bhi": goods added with the answer join the sale.
+  if (req.intent === 'sale') {
+    const added = p.lines.filter((l) => l.itemId && l.q != null && !next.lines.some((x) => x.itemId === l.itemId));
+    if (added.length) next = { ...next, lines: [...next.lines, ...added.map((l) => ({ ...l }))], billTotal: null };
+  }
+  if (req.intent === 'sale' && next.paidMode == null) {
+    const w = paidWords(heard);
+    if (p.intent === 'sale' && p.paidMode) {
+      next = { ...next, paidMode: p.paidMode, paid: p.paid ?? null, udhaarAmount: p.udhaarAmount ?? next.udhaarAmount, via: p.via ?? w.via ?? next.via };
+    } else if (w.mode === 'all') next = { ...next, paidMode: 'all', paid: null, via: w.via ?? next.via };
+    else if (w.mode === 'none') next = { ...next, paidMode: 'none', paid: 0 };
+  }
+  // "one twenty, by UPI": how a payment came in.
+  if (req.intent === 'payment' && next.via !== 'upi' && paidWords(heard).via === 'upi') next = { ...next, via: 'upi' };
+  return next;
+}
 
 function setLine(req, index, patch) {
   return { ...req, lines: req.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) };
@@ -443,7 +496,10 @@ function answer(state, pending, heard, now) {
 
   if (slot === 'customer_choice') {
     const id = pickCustomer(heard, state, pending.candidates);
+    // "naya" on its own takes the name that was offered as new.
+    const fresh = id ? null : saysNewCustomer(heard) ?? (req.customer?.asNew && saysNone(heard) ? req.customer.asNew : null);
     if (id) next = { ...req, customer: { status: 'matched', id } };
+    else if (fresh) next = { ...req, customer: { status: 'new', ...fresh } };
   } else if (slot === 'customer') {
     // "Whose balance?" answered with "sabka" / "सगळ्यांचे": give the whole list.
     if (req.intent === 'ask_balance' && meansEveryone(heard)) return debtorsAnswer(state, req.lang);
@@ -463,6 +519,11 @@ function answer(state, pending, heard, now) {
       const q = line.q == null ? null : toQuantity(line.q / L.Q, line.unit, itemOf(state, itemId));
       next = setLine(req, pending.lineIndex, { itemId, q });
     }
+  } else if (slot === 'paid' && saysQuantity(heard, state)) {
+    // "nahi nahi, 3 kilo", "नाही, दोन ब्रेड": a fix to the quantity, not ₹3 paid. The question
+    // is asked again unless the answer also said how it was paid.
+    const fixed = applyDetails(state, req, heard);
+    if (fixed.req) next = fixed.req;
   } else if (slot === 'paid') {
     const a = parseAmountAnswer(heard);
     if (a === 'all') next = { ...req, paidMode: 'all' };
@@ -487,6 +548,12 @@ function answer(state, pending, heard, now) {
     if (fixed.req) next = fixed.req;
   }
 
+  // The answer fills the question asked; a customer named again and cash / UPI / udhaar
+  // said with it fix the rest: "nahi nahi Ramesh Yadav ne, aadha kilo", "do litre, udhaar".
+  if (['quantity', 'item', 'paid', 'amount'].includes(slot)) {
+    const extra = withExtras(state, next ?? req, heard);
+    if (extra !== (next ?? req)) next = extra;
+  }
   if (next) return advance(state, next, pending.questions, now);
   if (pending.questions >= MAX_QUESTIONS) return giveUp(state, req);
   return result(state, { ...pending, questions: pending.questions + 1 }, `${R.notUnderstood} ${pending.question}`);
@@ -552,12 +619,11 @@ export function applyDetails(state, req, text) {
     return { req: { ...req, lines: [{ ...l, amount: Math.round((amount * l.q) / L.Q), priceSaid: true }] } };
   }
   // "nahi, cash", "udhaar likho", "UPI se": how it was paid.
+  // ("cash nahi, udhaar" is udhaar: a word ruled out does not count.)
   if (req.intent === 'sale' && !lines.length && amount == null && !p.customer) {
-    const keys = tokenize(text).map((t) => t.key);
-    const any = (words) => words.map(phoneticKey).some((w) => keys.includes(w));
-    if (any(['upi', 'gpay', 'phonepe', 'paytm', 'online', 'scan'])) return { req: { ...req, paidMode: 'all', paid: null, via: 'upi' } };
-    if (any(['cash', 'nagad', 'nakad', 'rokh'])) return { req: { ...req, paidMode: 'all', paid: null, via: null } };
-    if (any(['udhaar', 'udhar', 'udhari', 'khata', 'khate', 'baad', 'nantar', 'later'])) return { req: { ...req, paidMode: 'none', paid: 0, via: null } };
+    const w = paidWords(text);
+    if (w.mode === 'all') return { req: { ...req, paidMode: 'all', paid: null, via: w.via } };
+    if (w.mode === 'none') return { req: { ...req, paidMode: 'none', paid: 0, via: null } };
   }
   // "nahi, Mehta", "Sunita ke naam", "Mehta ne liya": the entry is for someone else.
   // Chrome can hear one name as another (मेहता as मीना), so the name must be fixable by voice.
@@ -570,6 +636,8 @@ export function applyDetails(state, req, text) {
 
   let next = { ...req, lines: (req.lines || []).map((l) => ({ ...l })) };
   if (customer) next.customer = customer;
+  // A bill said for the old goods no longer holds once the goods change.
+  if (lines.length) next.billTotal = null;
   for (const l of lines) {
     if (l.itemId) {
       const index = next.lines.findIndex((x) => x.itemId === l.itemId);
@@ -583,9 +651,15 @@ export function applyDetails(state, req, text) {
       next.lines[target] = { ...next.lines[target], q: toQuantity(l.q / L.Q, l.unit, item), amount: null };
     }
   }
+  // "nahi, do litre, udhaar": the quantity and how it was paid, from one answer.
+  if (req.intent === 'sale' && amount == null && lines.length) {
+    const w = paidWords(text);
+    if (w.mode === 'all') next = { ...next, paidMode: 'all', paid: null, via: w.via };
+    else if (w.mode === 'none') next = { ...next, paidMode: 'none', paid: 0, via: null };
+  }
   if (amount != null) {
     if (req.intent === 'sale') next = amount === 0 ? { ...next, paidMode: 'none', paid: 0 } : { ...next, paidMode: 'amount', paid: amount };
-    else if (req.intent === 'payment') next.amount = amount;
+    else if (req.intent === 'payment' || req.intent === 'udhaar_add') next.amount = amount;
     else if (req.intent === 'stock_in') next.cost = amount;
     else if (req.intent === 'set_price') next.amount = amount;
   }
@@ -656,7 +730,8 @@ export function commit(state, pending, now = new Date()) {
 // The card was edited by hand: price it again.
 export function refresh(state, pending) {
   try {
-    return { ...pending, draft: buildDraft(state, pending.req).draft, error: null };
+    const view = pending.req.correctionOf ? L.withoutEntry(state, pending.req.correctionOf) : state;
+    return { ...pending, draft: buildDraft(view, pending.req).draft, error: null };
   } catch (err) {
     return { ...pending, draft: null, error: err.code || 'error' };
   }
