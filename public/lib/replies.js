@@ -28,7 +28,7 @@ export const REPLIES = {
     confirm: 'सही है?',
     saved: 'लिख दिया।',
     paymentArrived: (name, amt) => (name ? `${name} के ${amt} रुपये आ गए।` : `${amt} रुपये आ गए।`),
-    paymentNoSale: (amt) => `${amt} रुपये आए।`,
+    paymentNoSale: (amt, payer) => (payer ? `${payer} से ${amt} रुपये आए।` : `${amt} रुपये आए।`),
     noReturns: 'सामान वापसी बोलिए सामान के साथ, जैसे "सुनीता ने 1 किलो चावल वापस किया"।',
     noDiscount: 'छूट सिर्फ़ बिक्री पर लगती है। बोलिए जैसे "सुनीता ने 2 किलो चावल लिया, 10 रुपये कम"।',
     returnBack: (d) => (d.refund === 'udhaar'
@@ -113,7 +113,7 @@ export const REPLIES = {
     confirm: 'बरोबर आहे का?',
     saved: 'लिहिले.',
     paymentArrived: (name, amt) => (name ? `${name} यांचे ${amt} रुपये आले.` : `${amt} रुपये आले.`),
-    paymentNoSale: (amt) => `${amt} रुपये आले.`,
+    paymentNoSale: (amt, payer) => (payer ? `${payer} कडून ${amt} रुपये आले.` : `${amt} रुपये आले.`),
     noReturns: 'माल परत सामानासह सांगा, जसे "सुनीताने 1 किलो तांदूळ परत केला".',
     noDiscount: 'सूट फक्त विक्रीवर लागते. असं सांगा "सुनीताने 2 किलो तांदूळ घेतला, 10 रुपये कमी".',
     returnBack: (d) => (d.refund === 'udhaar'
@@ -198,7 +198,7 @@ export const REPLIES = {
     confirm: 'Correct?',
     saved: 'Saved.',
     paymentArrived: (name, amt) => (name ? `${name}'s ₹${amt} has arrived.` : `₹${amt} has arrived.`),
-    paymentNoSale: (amt) => `₹${amt} came in.`,
+    paymentNoSale: (amt, payer) => (payer ? `₹${amt} came in from ${payer}.` : `₹${amt} came in.`),
     noReturns: 'Say a return with the goods, like "Sunita returned 1 kg rice".',
     noDiscount: 'A discount goes with a sale. Say it like "Sunita took 2 kg rice, 10 rupees off".',
     returnBack: (d) => (d.refund === 'udhaar'

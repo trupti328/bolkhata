@@ -61,7 +61,9 @@ export async function getToken({ interactive = false } = {}) {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: SCOPE,
-      prompt: interactive ? 'consent' : '',
+      // '': Google asks for permission only the first time. After that, "connect again"
+      // (each hour, when the token runs out) is one tap and the popup closes by itself.
+      prompt: '',
       callback: (r) => (r.error ? reject(new Error(r.error)) : resolve(keep(r.access_token, r.expires_in))),
       error_callback: (e) => reject(new Error(e?.type || 'sign_in_failed')),
     });
