@@ -4,7 +4,7 @@
 // Nothing here writes: entries are made by voice on the phone.
 import * as L from './lib/ledger.js';
 import { reconcile } from './lib/reconcile.js';
-import { rupee, qty, itemName, personName, timeOf } from './lib/format.js';
+import { rupee, qty, itemName, personName, timeOf, dayOf } from './lib/format.js';
 import { readSaved } from './lib/storage.js';
 import { driveAvailable, getToken, readKhata } from './drive.js';
 
@@ -69,7 +69,9 @@ function entryRow(e, truth) {
   } else return '';
   const st = truth.rows.get(e.id);
   if (st) badge = `<span class="badge ${st.status}">${u.st[st.status]}</span>${st.shared > 1 && st.status !== 'waiting' ? ` <span class="badge waiting">⚠ ${st.shared}</span>` : ''}`;
-  return `<tr class="${e.type}"><td class="time">${esc(timeOf(e.at, lang))}</td><td class="who">${esc(who)}</td><td class="what">${esc(what)}</td><td class="money">${money}</td><td>${badge}</td></tr>`;
+  // An older entry gets its date too, as in the app: "12 दिस॰ · शाम 5:23".
+  const when = L.isSameDay(e.at, new Date()) ? timeOf(e.at, lang) : `${dayOf(e.at, lang)} · ${timeOf(e.at, lang)}`;
+  return `<tr class="${e.type}"><td class="time">${esc(when)}</td><td class="who">${esc(who)}</td><td class="what">${esc(what)}</td><td class="money">${money}</td><td>${badge}</td></tr>`;
 }
 
 function render() {

@@ -798,7 +798,7 @@ async function announceArrival(arrival) {
   }
   app.state = out.state;
   persist();
-  app.reply = out.matched ? R.paymentArrived(nameFor(out.matched.customerId, lang), money(out.matched.amount)) : R.paymentNoSale(money(arrival.amount));
+  app.reply = out.matched ? R.paymentArrived(nameFor(out.matched.customerId, lang), money(out.matched.amount)) : R.paymentNoSale(money(arrival.amount), arrival.payer);
   render();
   await sayAloud(app.reply, lang);
 }

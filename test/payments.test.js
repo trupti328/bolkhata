@@ -217,3 +217,12 @@ test('a missing UPI payment is reversed, so the udhaar comes back', () => {
   s = moveToUdhaar(s, pay.entry.id, { now: at(3) }).state;
   assert.equal(balanceOf(s, suresh), owed);
 });
+
+test('money with no waiting sale is read out with the payer name when the alert has one', async () => {
+  const { replies } = await import('../public/lib/replies.js');
+  const a = parsePaymentAlert({ app: 'com.phonepe.app', title: 'Received ₹1 from Anish Kumar', text: 'Money added to your bank account' });
+  assert.equal(replies('hi').paymentNoSale('1', a.payer), 'Anish Kumar से 1 रुपये आए।');
+  assert.equal(replies('mr').paymentNoSale('1', a.payer), 'Anish Kumar कडून 1 रुपये आले.');
+  assert.equal(replies('en').paymentNoSale('1', a.payer), '₹1 came in from Anish Kumar.');
+  assert.equal(replies('hi').paymentNoSale('120', null), '120 रुपये आए।');
+});
