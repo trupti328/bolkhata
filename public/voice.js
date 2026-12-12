@@ -50,8 +50,32 @@ if (canSpeak()) {
   window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
 }
 
+// The owner's choice (Settings), per language: a voice name, and a speed.
+const prefs = () => { try { return JSON.parse(localStorage.getItem('bolkhata.voice') || '{}'); } catch { return {}; } };
+export function setVoiceChoice(lang, name) {
+  const p = prefs();
+  if (name) p[lang] = name; else delete p[lang];
+  try { localStorage.setItem('bolkhata.voice', JSON.stringify(p)); } catch { /* not kept */ }
+}
+export function setVoiceRate(rate) {
+  const p = prefs();
+  p.rate = rate;
+  try { localStorage.setItem('bolkhata.voice', JSON.stringify(p)); } catch { /* not kept */ }
+}
+export const voiceChoice = (lang) => prefs()[lang] || '';
+export const voiceRate = () => Number(prefs().rate) || 1;
+
+// The voices this phone has that can read the language (Hindi voices also read Marathi).
+export function voicesFor(lang) {
+  const want = (LOCALE[lang] || 'hi-IN').slice(0, 2).toLowerCase();
+  const ok = (v) => v.lang.toLowerCase().startsWith(want) || (lang === 'mr' && v.lang.toLowerCase().startsWith('hi'));
+  return voices.filter(ok).map((v) => ({ name: v.name, lang: v.lang, local: v.localService }));
+}
+
 // Marathi voices are missing on many phones; a Hindi voice reads Devanagari Marathi well.
 function pickVoice(lang) {
+  const chosen = voiceChoice(lang) && voices.find((v) => v.name === voiceChoice(lang));
+  if (chosen) return chosen;
   const want = LOCALE[lang] || 'hi-IN';
   return voices.find((v) => v.lang === want)
     || voices.find((v) => v.lang.toLowerCase().startsWith(lang))
@@ -74,6 +98,7 @@ export function speak(text, lang) {
     } else {
       u.lang = LOCALE[lang] || 'hi-IN';
     }
+    u.rate = voiceRate();
     let finished = false;
     const done = (ok) => {
       if (!finished) {

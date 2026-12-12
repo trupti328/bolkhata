@@ -1,0 +1,8 @@
+# Made on each machine, never committed
+node_modules/
+www/
+*.log
+test-shots/
+plugins/*/node_modules/
+plugins/*/android/build/
+plugins/*/android/.gradle/

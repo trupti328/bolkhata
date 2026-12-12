@@ -4,19 +4,32 @@
 
 import * as L from './lib/ledger.js';
 import { buildSampleState, SAMPLE_CUSTOMERS } from './lib/seed.js';
-import { respond, commit, refresh, startEntry } from './lib/dialog.js';
-import { parseUtterance } from './lib/parser.js';
+import { respond, respondParsed, commit, refresh, startEntry, summarise } from './lib/dialog.js';
+import { aiContext, fromAi } from './lib/ai.js';
+import { parseUtterance, parseYesNo } from './lib/parser.js';
+import { reconcile } from './lib/reconcile.js';
+import { addArrival, bankCheck, moveToUdhaar } from './lib/payments.js';
+import { parseSoundbox } from './lib/soundbox.js';
+import { parsePaymentAlert } from './lib/alerts.js';
+import { parseBankSms } from './lib/sms.js';
+import { mergeKhata, remoteIsBehind, newIdTag } from './lib/sync.js';
+import { driveAvailable, getToken, readKhata, writeKhata, signOut } from './drive.js';
 import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL, dateOf, daysUntil } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
-import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking } from './voice.js';
-import { MODES, LANGS, startLang, followSpeech } from './lib/lang.js';
+import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking, voicesFor, voiceChoice, voiceRate, setVoiceChoice, setVoiceRate } from './voice.js';
+import { MODES, LANGS, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
+import { countUp, freshness, swap, reduced } from './lib/motion.js';
+import { askGemini, askGroq } from './lib/llm-core.js';
+import { startTour } from './tour.js';
+import { startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
 
 const STORE = 'bolkhata.v1';
+const fresh = freshness(); // which entries are new since the last draw
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -88,8 +101,13 @@ const app = {
   state: loaded.state,
   pending: null,
   langMode,
-  lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : startLang(navigator.languages || [navigator.language]),
+  // Auto starts in Hindi: Chrome's Hindi listener also catches English numbers, while its
+  // English listener turned Hindi into words like "Rome" (30 Nov).
+  lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : 'hi',
   muted: recall('bolkhata.muted') === '1',
+  aiFirst: recall('bolkhata.aiFirst') === '1',
+  openEntry: null, // the ledger line tapped open
+  copied: false,
   view: 'home',
   status: 'idle',
   heard: '',
@@ -100,6 +118,8 @@ const app = {
   openCustomer: null,
 };
 const t = () => UI[app.lang];
+// ?demo=1 shows a small panel for stage demos: play a soundbox line, run a bank check.
+const DEMO = new URLSearchParams(location.search).has('demo');
 // Android's "you can install this app" offer, kept for the 📲 button (see the end of this file).
 let installOffer = null;
 // A khata we could not read is protected: this session saves nothing over it.
@@ -110,10 +130,132 @@ app.unsaved = app.locked || recall(STORE) === null;
 if (loaded.problem === 'keptAside') app.notice = t().keptAside;
 
 // Save the khata and keep the warning on screen for as long as saving fails.
-function persist() {
+function persist({ fromDrive = false } = {}) {
+  if (!fromDrive) app.state = { ...app.state, savedAt: new Date().toISOString() };
   app.unsaved = app.locked || !saveState(app.state);
+  if (!fromDrive) scheduleSync();
+  eveningNote();
   return !app.unsaved;
 }
+
+// The 9 pm reminder (Android app): today's sales, UPI not seen yet, and new udhaar.
+let eveningTimer = null;
+function eveningNote() {
+  clearTimeout(eveningTimer);
+  eveningTimer = setTimeout(() => {
+    const u = t();
+    const day = L.dayStats(app.state, new Date());
+    const tot = reconcile(app.state, new Date()).totals;
+    const stuck = tot.waitingAmount + tot.missingAmount;
+    remindTonight(u.noteEveningTitle, u.noteEveningBody(rupee(day.sales), stuck ? rupee(stuck) : '', day.newUdhaar ? rupee(day.newUdhaar) : '')).catch(() => {});
+  }, 2000);
+}
+
+// ---------- Google Drive sync (drive.js talks to Google; sync.js merges) ----------
+// Linked once per device. After that: every change is sent within a couple of seconds,
+// and the Drive copy is read every 15 seconds, so a second phone or the laptop screen
+// sees the same khata.
+const DRIVE_KEY = 'bolkhata.driveLinked';
+app.drive = { linked: recall(DRIVE_KEY) === '1', status: 'idle', last: null, fileId: null };
+let syncTimer = null;
+let syncing = null;
+
+function scheduleSync(delay = 1500) {
+  if (!app.drive.linked || app.locked || app.drive.status === 'signin') return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(), delay);
+}
+
+async function syncNow({ interactive = false } = {}) {
+  if (!app.drive.linked || syncing) return syncing;
+  syncing = (async () => {
+    app.drive.status = 'syncing';
+    renderDriveRow();
+    try {
+      await getToken({ interactive });
+      const remote = await readKhata();
+      app.drive.fileId = remote.fileId;
+      const merged = mergeKhata(app.state, remote.khata);
+      if (merged.changed) {
+        app.state = merged.state;
+        persist({ fromDrive: true });
+        render();
+      }
+      if (remoteIsBehind(app.state, remote.khata)) app.drive.fileId = await writeKhata(app.state, remote.fileId);
+      app.drive.status = 'ok';
+      app.drive.last = new Date();
+    } catch (err) {
+      console.warn('Drive sync:', err.message);
+      app.drive.status = /signed_out|sign_in|popup|interaction|no_client_id/.test(err.message) ? 'signin' : 'error';
+    } finally {
+      syncing = null;
+      renderDriveRow();
+    }
+  })();
+  return syncing;
+}
+
+// The button: sign in, then either open the khata already on Drive or upload this one.
+async function connectDrive() {
+  try {
+    await getToken({ interactive: true });
+    const remote = await readKhata();
+    if (remote.khata && remote.khata.entries?.length) {
+      if (!window.confirm(t().driveAdopt)) return;
+      keepAside(JSON.stringify(app.state));
+      app.state = { ...remote.khata, idTag: newIdTag() };
+    } else {
+      app.state = { ...app.state, idTag: app.state.idTag || newIdTag() };
+    }
+    app.drive.linked = true;
+    remember(DRIVE_KEY, '1');
+    persist({ fromDrive: true });
+    render();
+    await syncNow();
+  } catch (err) {
+    console.warn('Drive connect:', err.message);
+    app.drive.status = 'error';
+    renderDriveRow();
+  }
+}
+
+function disconnectDrive() {
+  app.drive = { linked: false, status: 'idle', last: null, fileId: null };
+  remember(DRIVE_KEY, '0');
+  signOut();
+  renderDriveRow();
+}
+
+// The Google Drive card in Settings. Plain words: connected, last saved, connect again.
+function driveSettingsHtml() {
+  const u = t();
+  const d = app.drive;
+  const hint = `<p class="set-hint">${esc(u.sDriveHint)}</p>`;
+  if (!driveAvailable()) return `<div class="set-card"><p class="drive-state off"><i></i>${esc(u.backupOffSafe)}</p>${hint}</div>`;
+  if (!d.linked) {
+    return `<div class="set-card"><p class="drive-state off"><i></i>${esc(u.sDriveNot)}</p>${hint}
+      <div class="set-actions"><button type="button" class="set-btn primary" data-action="drive-connect">${esc(u.driveConnect)}</button></div></div>`;
+  }
+  const warn = d.status === 'error' || d.status === 'signin';
+  const label = d.status === 'syncing' ? u.driveSyncing : d.status === 'error' ? u.driveError : d.status === 'signin' ? u.driveAgain
+    : `${u.driveOn}${d.last ? `, ${u.driveLast(timeOf(d.last.toISOString(), app.lang))}` : ''}`;
+  const main = warn
+    ? `<button type="button" class="set-btn primary" data-action="drive-sync">${esc(u.driveAgain)}</button>`
+    : `<button type="button" class="set-btn" data-action="drive-sync">${esc(u.sSaveNow)}</button>`;
+  return `<div class="set-card"><p class="drive-state ${warn ? 'warn' : d.status === 'syncing' ? 'busy' : 'on'}"><i></i>${esc(label)}</p>${hint}
+    <div class="set-actions">${main}<button type="button" class="set-link" data-action="drive-off">${esc(u.driveOff)}</button></div></div>`;
+}
+
+function renderDriveRow() {
+  const row = document.querySelector('.drive-slot');
+  if (row) row.innerHTML = driveSettingsHtml();
+  renderHeader();
+}
+
+setInterval(() => { if (app.drive.linked && !document.hidden && app.drive.status !== 'signin') syncNow(); }, 15_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+if (app.drive.linked) scheduleSync(500); // on opening: fetch what other devices added
+
 
 // Why nothing was saved, in the given language.
 function notSavedText(lang = app.lang) {
@@ -126,6 +268,7 @@ function notSavedText(lang = app.lang) {
 
 function render() {
   document.documentElement.lang = app.lang;
+  document.body.dataset.view = app.view;
   renderHeader();
   renderView();
   renderSheet();
@@ -143,32 +286,36 @@ const ICON = {
   sound: svg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
   edit: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   muted: svg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5m0-5-5 5"/>'),
+  back: svg('<path d="M15 5l-7 7 7 7"/>'),
 };
 
 function renderHeader() {
-  document.querySelector('.brand h1').textContent = t().title;
-  $('tagline').textContent = t().tagline;
-  // One language button; its menu lists Auto and the three languages.
-  const names = { hi: 'हिन्दी', mr: 'मराठी', en: 'English' };
-  $('langNow').textContent = app.langMode === 'auto' ? t().auto : names[app.langMode];
-  $('langBtn').setAttribute('aria-label', `${t().language}: ${$('langNow').textContent}`);
-  document.querySelectorAll('#langMenu [data-lang]').forEach((b) => {
-    b.setAttribute('aria-checked', String(b.dataset.lang === app.langMode));
-    if (b.dataset.lang === 'auto') b.innerHTML = `${t().auto}<small>${esc(t().autoHint)}</small>`;
-  });
-  const install = $('install');
-  install.hidden = !installOffer;
-  install.title = t().install;
-  install.setAttribute('aria-label', t().install);
+  const u = t();
+  document.querySelector('.brand h1').textContent = u.title;
+  $('tagline').textContent = u.tagline;
+  $('offline').hidden = navigator.onLine;
+  $('offline').textContent = u.offline;
   const mute = $('mute');
   mute.innerHTML = app.muted ? ICON.muted : ICON.sound;
   mute.setAttribute('aria-pressed', String(app.muted));
-  mute.title = app.muted ? t().unmute : t().mute;
+  mute.title = app.muted ? u.unmute : u.mute;
   mute.setAttribute('aria-label', mute.title);
-  $('offline').hidden = navigator.onLine;
-  $('offline').textContent = t().offline;
-  $('typeInput').placeholder = t().typePlaceholder;
-  $('typeSend').textContent = t().send;
+  const gear = $('settingsBtn');
+  gear.setAttribute('aria-label', u.settings);
+  gear.title = u.settings;
+  if (app.view === 'settings') gear.setAttribute('aria-current', 'page'); else gear.removeAttribute('aria-current');
+  // A small dot on the gear while the khata is not backed up to Drive.
+  const backupOff = driveAvailable() && (!app.drive.linked || app.drive.status === 'error' || app.drive.status === 'signin');
+  $('settingsDot').hidden = !backupOff;
+  if (backupOff) gear.title = `${u.settings}: ${u.backupOff}`;
+  const install = $('install');
+  install.hidden = !installOffer || standalone();
+  install.title = u.install;
+  install.setAttribute('aria-label', u.install);
+  const big = $('bigScreen');
+  big.textContent = u.bigScreen;
+  $('typeInput').placeholder = u.typePlaceholder;
+  $('typeSend').textContent = u.send;
 }
 
 function lineSummary(lines) {
@@ -178,22 +325,61 @@ function lineSummary(lines) {
   }).join(', ');
 }
 
+// One ledger line: time in the red margin, who and what in the middle, the money on the right.
+const EDITABLE = new Set(['sale', 'payment', 'opening_balance', 'stock_in', 'return']);
+function lineHtml(e, reversed, { kind, who, what = '', amount = '', tone = '', badges = '', action = '', heard = '', unseenUpi = false }) {
+  const u = t();
+  const today = L.isSameDay(e.at, new Date());
+  const when = today ? timeOf(e.at, app.lang) : `${dayOf(e.at, app.lang)}, ${timeOf(e.at, app.lang)}`;
+  const f = fresh.attrs(e.id);
+  const canOpen = !reversed && (EDITABLE.has(e.type) || heard);
+  const open = canOpen && app.openEntry === e.id;
+  // Tapped open: what was said, and the two ways to fix it.
+  const more = open ? `<div class="entry-more">${EDITABLE.has(e.type) ? `<div class="entry-actions">${unseenUpi ? `
+      <button type="button" class="got" data-action="upi-got" data-entry="${e.id}">${esc(u.upiGot)}</button>` : ''}
+      <button type="button" data-action="edit-entry" data-entry="${e.id}">${esc(u.changeEntry)}</button>
+      <button type="button" class="danger" data-action="remove-entry" data-entry="${e.id}">${esc(u.removeEntry)}</button></div>` : ''}</div>` : '';
+  return `<article class="entry kind-${kind} tone-${tone || 'plain'}${reversed ? ' reversed' : ''}${open ? ' open' : ''}${f.cls}"${f.style}${canOpen ? ` data-open-entry="${e.id}" tabindex="0" aria-expanded="${open}"` : ''}>
+    <div class="row"><span class="who">${esc(who)}</span>${amount ? `<span class="amt ${tone}">${amount}</span>` : ''}</div>
+    <div class="row sub"><span class="what">${esc(what)}</span><span class="meta">${badges}<time>${esc(when)}</time></span></div>${action}
+    ${heard ? `<div class="heard">“${esc(heard)}”</div>` : ''}${more}
+  </article>`;
+}
+
 function entryHtml({ entry: e, reversed }) {
   const s = app.state;
   const u = t();
+  if (e.type === 'upi_in' || e.type === 'bank_check') return arrivalHtml(e, reversed);
   const who = e.customerId ? personName(L.findCustomer(s, e.customerId), app.lang)
     : e.type === 'stock_in' ? u.stockIn : e.type === 'stock_adjust' ? u.stockCountEntry : e.type === 'sale' ? u.cash : '';
   const counted = e.type === 'stock_adjust' ? L.findItem(s, e.itemId) : null;
   const what = e.lines ? lineSummary(e.lines) : counted ? `${itemName(counted, app.lang)} ${qty(e.counted, counted.unit, app.lang)}` : '';
   let badges = '';
+  let amount = '';
+  let tone = '';
+  let label = what;
   if (e.type === 'sale') {
-    badges += `<span class="badge">${u.total} ${rupee(e.total)}</span>`;
-    if (e.paid) badges += `<span class="badge green">${u.paid} ${rupee(e.paid)}</span>`;
+    amount = rupee(e.total);
+    tone = e.udhaar && !e.paid ? 'naam' : '';
+    if (e.paid && e.udhaar) badges += `<span class="badge green">${u.paid} ${rupee(e.paid)}</span>`;
     if (e.udhaar) badges += `<span class="badge red">${u.udhaar} ${rupee(e.udhaar)}</span>`;
+    if (e.discount) badges += `<span class="badge">${u.discount} ${rupee(e.discount)}</span>`;
+    if (e.upiPaid != null && e.upiPaid < e.paid) badges += `<span class="badge">UPI ${rupee(e.upiPaid)} + ${u.cashShort} ${rupee(e.paid - e.upiPaid)}</span>`;
+  } else if (e.type === 'return') {
+    amount = `−${rupee(e.amount)}`;
+    tone = e.refund === 'udhaar' ? 'jama' : '';
+    badges += `<span class="badge">${esc(e.refund === 'udhaar' ? u.refundUdhaar : u.refundCash)}</span>`;
+    label = `${u.returned}${what ? `: ${what}` : ''}`;
   } else if (e.type === 'payment') {
-    badges += `<span class="badge green">${u.payment} ${rupee(e.amount)}</span>`;
+    amount = `+${rupee(e.amount)}`;
+    tone = 'jama';
+    label = u.payment;
+  } else if (e.type === 'opening_balance') {
+    amount = rupee(e.amount);
+    tone = 'naam';
+    label = u.udhaar;
   } else if (e.type === 'stock_in' && (e.cost || e.supplier || e.expiry)) {
-    if (e.cost) badges += `<span class="badge">${u.cost} ${rupee(e.cost)}</span>`;
+    if (e.cost) amount = rupee(e.cost);
     if (e.supplier) badges += `<span class="badge">${esc(u.fromWho(e.supplier))}</span>`;
     if (e.expiry) badges += `<span class="badge${daysUntil(e.expiry) <= 30 ? ' red' : ''}">${u.expiry} ${esc(dateOf(e.expiry, app.lang))}</span>`;
   } else if (counted) {
@@ -201,17 +387,35 @@ function entryHtml({ entry: e, reversed }) {
   }
   if (reversed) badges += `<span class="badge">${u.reversed}</span>`;
   if (e.replaces) badges += `<span class="badge">${u.replaced}</span>`;
-  const today = L.isSameDay(e.at, new Date());
-  const when = today ? timeOf(e.at, app.lang) : `${dayOf(e.at, app.lang)} · ${timeOf(e.at, app.lang)}`;
-  return `<article class="entry kind-${e.type}${reversed ? ' reversed' : ''}">
-    <div class="row"><span class="who">${esc(who)}</span><span class="when">${esc(when)}</span></div>
-    ${what ? `<div class="what">${esc(what)}</div>` : ''}
-    <div class="badges">${badges}</div>
-    ${e.heard ? `<div class="heard">“${esc(e.heard)}”</div>` : ''}
-  </article>`;
+  // Payment truth: did the UPI money really arrive?
+  const truth = !reversed && app.truth?.rows.get(e.id);
+  let action = '';
+  if (truth && (e.type === 'sale' || e.type === 'payment') && !e.udhaar) tone = truth.status === 'waiting' ? 'wait' : truth.status === 'missing' ? 'naam' : tone;
+  if (truth) {
+    const label = { confirmed: u.stConfirmed, double: u.stDouble, waiting: u.stWaiting, missing: u.stMissing }[truth.status];
+    badges += `<span class="badge status-${truth.status}">${esc(label)}</span>`;
+    // Two UPI sales of the same amount and one payment: the oldest got it, but say so.
+    if (truth.shared > 1 && truth.status !== 'waiting') badges += `<span class="badge status-waiting">${esc(u.sameAmount(truth.shared))}</span>`;
+    if (truth.status === 'missing' && e.customerId) action = `<button type="button" class="chase" data-action="to-udhaar" data-entry="${e.id}">${esc(u.toUdhaar)}</button>`;
+  }
+  const unseenUpi = Boolean(truth && (truth.status === 'waiting' || truth.status === 'missing'));
+  return lineHtml(e, reversed, { kind: e.type, who, what: label, amount, tone, badges, action, heard: e.heard, unseenUpi });
+}
+
+// Money that came in (soundbox, payment alert, bank SMS), and bank checks.
+function arrivalHtml(e, reversed) {
+  const u = t();
+  if (e.type === 'bank_check') return lineHtml(e, reversed, { kind: 'bank_check', who: u.bankCheckRow });
+  const loose = app.truth?.unmatched.some((x) => x.id === e.id);
+  const via = [e.app, e.payer].filter(Boolean).join(', ');
+  const badges = `<span class="badge">${esc(u.sources[e.source] || e.source)}</span>${loose ? `<span class="badge status-waiting">${esc(u.whose)}</span>` : ''}`;
+  return lineHtml(e, reversed, { kind: `upi_in${loose ? ' loose' : ''}`, who: u.upiIn, what: via, amount: `+${rupee(e.amount)}`, tone: 'jama', badges });
 }
 
 const emptyHtml = () => `<p class="empty">${t().noEntries}</p>`;
+
+// A UPI arrival that matched a sale is shown as ✔ on that sale; listing it again looks like ₹ twice.
+const notMatchedArrival = ({ entry: e }) => e.type !== 'upi_in' || Boolean(app.truth?.unmatched.some((x) => x.id === e.id));
 
 function homeView() {
   const s = app.state;
@@ -223,20 +427,94 @@ function homeView() {
   const empty = !s.items.length && !s.customers.length;
   const examples = empty
     ? `<div class="examples start"><p><b>${u.startTitle}</b></p><ol>${[u.startStock, u.startCustomer, u.startSale].map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`
-    : app.reply && !app.showExamples ? '' : `<div class="examples"><p>${u.tryThese}</p>${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div>`;
-  const recent = L.visibleEntries(s, { limit: 5 });
-  return `<div class="stats">
-      <button type="button" class="stat" data-go="today"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></button>
-      <button type="button" class="stat red" data-go="customers"><span class="label">${u.totalUdhaar}</span><span class="value">${rupee(L.totalUdhaar(s))}</span></button>
-      <button type="button" class="stat${low.length ? ' amber' : ''}" data-go="stock"><span class="label">${u.lowStock}</span><span class="value">${low.length}</span></button>
-    </div>
-    ${examples}
+    : !app.spoke || app.showExamples ? `<div class="examples"><p>${esc(u.tryThese.replace(/[:：]\s*$/, ''))}</p><div class="chips">${u.examples.map((x, i) => `<button type="button" class="chip" data-example="${i}">${esc(x)}</button>`).join('')}</div></div>` : '';
+  const recent = L.visibleEntries(s).filter(notMatchedArrival).slice(0, 5);
+  const tot = app.truth?.totals || { verifiedAmount: 0, waitingAmount: 0, missingAmount: 0, missing: 0 };
+  const stuck = tot.waitingAmount + tot.missingAmount;
+  // The truth bar: what was sold, how much UPI really arrived, and how much hasn't.
+  const upiAll = tot.verifiedAmount + stuck;
+  const stuckTone = tot.missing ? 'miss' : stuck ? 'wait' : 'calm';
+  const owedToday = !upiAll && day.newUdhaar ? `<div class="truth"><button type="button" class="truth-item miss" data-go="customers">${esc(u.newUdhaar)} <b data-count="newUdhaar" data-value="${day.newUdhaar}">${rupee(day.newUdhaar)}</b></button></div>` : '';
+  const truth = upiAll ? `<div class="truth">
+      <button type="button" class="truth-item ok" data-go="today"><span class="sym" aria-hidden="true">✔</span>${esc(u.upiOk)} <b data-count="upiOk" data-value="${tot.verifiedAmount}">${rupee(tot.verifiedAmount)}</b></button>
+      <button type="button" class="truth-item ${stuckTone}" data-go="today"><span class="sym" aria-hidden="true">${tot.missing ? '✖' : '⏳'}</span>${esc(u.upiStuck)} <b data-count="upiStuck" data-value="${stuck}">${rupee(stuck)}</b></button>
+    </div>` : '';
+  return `${DEMO ? demoPanelHtml() : ''}<section class="hisaab">
+      <button type="button" class="hisaab-main" data-go="today">
+        <span class="label">${u.todaySales}</span>
+        <b class="figure" data-count="sales" data-value="${day.sales}">${rupee(day.sales)}</b>
+      </button>
+      ${truth || owedToday}
+    </section>
     <h2>${u.recent}</h2>
-    <div class="list">${recent.map(entryHtml).join('') || emptyHtml()}</div>
-    <div class="reset-row">
-      <button type="button" class="reset" data-action="reset">${u.reset}</button>
-      <button type="button" class="reset" data-action="empty">${u.empty}</button>
-    </div>`;
+    <div class="list khata-card">${recent.map(entryHtml).join('') || emptyHtml()}</div>
+    ${examples}
+    ${empty ? '' : `<button type="button" class="tour-link" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>`}`;
+}
+
+// The laptop screen lives on the public site, wherever this app was opened from
+// (the Android app runs from its own local address, so it always points there).
+const SITE = 'https://trupti328.github.io/bolkhata/';
+const screenUrl = () => (location.hostname.endsWith('github.io') ? new URL('screen.html', location.href).href : `${SITE}screen.html`);
+
+function aiSettingsHtml() {
+  const u = t();
+  const key = recall(AI_KEY) || '';
+  const state = app.aiCheck === 'checking' ? ['busy', u.sAiChecking] : app.aiCheck === 'bad' ? ['warn', u.sAiBad]
+    : key ? ['on', u.sAiOn] : app.ai ? ['on', u.sAiServer] : ['off', u.sAiOff];
+  // The AI runs on the server (Vercel, key kept there): nothing to paste, just say it is on.
+  if (app.ai && !key) {
+    return `<div class="set-card"><p class="drive-state on"><i></i>${esc(u.sAiOn)}</p><p class="set-hint">${esc(u.sAiBuiltIn)}</p></div>
+    <div class="set-card rows" style="margin-top:8px"><button type="button" class="set-row" data-action="ai-first" role="switch" aria-checked="${app.aiFirst}"><span>${esc(u.sAiFirst)}</span><i class="switch" aria-hidden="true"></i></button></div>`;
+  }
+  return `<div class="set-card"><p class="drive-state ${state[0]}"><i></i>${esc(state[1])}</p><p class="set-hint">${esc(u.sAiHint)}</p>
+    ${key ? `<div class="set-actions"><span class="key-mask">${esc(key.slice(0, 4))}••••${esc(key.slice(-4))}</span><button type="button" class="set-link" data-action="ai-remove">${esc(u.sAiRemove)}</button></div>`
+      : `<form class="key-form" id="aiKeyForm" autocomplete="off"><input name="key" type="password" placeholder="${esc(u.sAiKey)}" aria-label="${esc(u.sAiKey)}" spellcheck="false"><button type="submit" class="set-btn primary">${esc(u.sAiSave)}</button></form>`}
+  </div>
+  ${key || app.ai ? `<div class="set-card rows" style="margin-top:8px"><button type="button" class="set-row" data-action="ai-first" role="switch" aria-checked="${app.aiFirst}"><span>${esc(u.sAiFirst)}</span><i class="switch" aria-hidden="true"></i></button></div>` : ''}`;
+}
+
+// Running as the installed app (home-screen icon), not in a browser tab.
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+// The speaking voice: which of this phone's voices, and how fast. Hindi voices also read Marathi.
+function voiceSettingsHtml() {
+  const u = t();
+  const list = voicesFor(app.lang);
+  const chosen = voiceChoice(app.lang);
+  const rate = voiceRate();
+  const rates = [[0.85, u.rateSlow], [1, u.rateNormal], [1.15, u.rateFast]];
+  return `<div class="set-card voice-card">
+    <label class="set-label" for="voicePick">${esc(u.voiceTitle)}</label>
+    ${list.length ? `<select id="voicePick" data-setting="voice"><option value="">${esc(u.voiceDefault)}</option>${list.map((v) => `<option value="${esc(v.name)}"${v.name === chosen ? ' selected' : ''}>${esc(v.name)}${v.local ? '' : ' ☁'}</option>`).join('')}</select>`
+      : `<p class="set-hint">${esc(u.voiceNone)}</p>`}
+    <div class="set-label">${esc(u.voiceRate)}</div>
+    <div class="seg" role="radiogroup">${rates.map(([r, label]) => `<button type="button" role="radio" data-action="voice-rate" data-rate="${r}" aria-checked="${Math.abs(rate - r) < 0.01}">${esc(label)}</button>`).join('')}</div>
+    <div class="set-actions"><button type="button" class="set-btn" data-action="voice-test">${esc(u.voiceTest)}</button></div>
+  </div>`;
+}
+
+function settingsView() {
+  const u = t();
+  const names = { auto: u.auto, hi: 'हिन्दी', mr: 'मराठी', en: 'English' };
+  const langs = ['auto', 'hi', 'mr', 'en'].map((l) => `<button type="button" class="set-row" data-lang="${l}" role="radio" aria-checked="${app.langMode === l}">
+      <span>${esc(names[l])}${l === 'auto' ? `<small>${esc(u.autoHint)}</small>` : ''}</span><i class="radio" aria-hidden="true"></i></button>`).join('');
+  return `<div class="set-head"><button type="button" class="back" data-tab="${app.lastView || 'home'}" aria-label="${esc(u.back)}">${ICON.back}</button><h2>${esc(u.settings)}</h2></div>
+    <button type="button" class="tour-link wide" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>
+    <section class="set-group"><h3>${esc(u.sDrive)}</h3><div class="drive-slot">${driveSettingsHtml()}</div></section>
+    <section class="set-group"><h3>${esc(u.sAi)}</h3>${aiSettingsHtml()}</section>
+    <section class="set-group"><h3>${esc(u.sLanguage)}</h3><div class="set-card rows" role="radiogroup" aria-label="${esc(u.sLanguage)}">${langs}</div></section>
+    <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="toggle-sound" role="switch" aria-checked="${!app.muted}"><span>${esc(u.sSpeak)}</span><i class="switch" aria-hidden="true"></i></button></div>
+      ${voiceSettingsHtml()}</section>
+    <section class="set-group"><h3>${esc(u.installTitle)}</h3><div class="set-card">${standalone() ? `<p class="drive-state on"><i></i>${esc(u.installed)}</p>`
+      : `${installOffer ? `<div class="set-actions" style="margin-top:0"><button type="button" class="set-btn primary" data-action="install">${esc(u.install)}</button></div>` : ''}<p class="set-hint">${esc(u.installHow)}</p>`}</div></section>
+    ${canNotify() ? `<section class="set-group"><h3>${esc(u.noteTitle)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="notes" role="switch" aria-checked="${notesOn()}"><span>${esc(u.noteSwitch)}<small>${esc(canRemind() ? u.noteHintApp : u.noteHintWeb)}</small></span><i class="switch" aria-hidden="true"></i></button></div></section>` : ''}
+    <section class="set-group"><h3>${esc(u.version)}</h3><div class="set-card">${app.updateInfo
+      ? `<p class="drive-state busy"><i></i>${esc(u.updateFound)}</p><div class="set-actions"><button type="button" class="set-btn primary" data-action="reload">${esc(u.updateNow)}</button></div>`
+      : `<p class="set-hint" style="margin:0">${versionText(u)}</p><div class="set-actions"><button type="button" class="set-btn" data-action="check-update">${esc(app.updateCheck === 'checking' ? u.updateChecking : app.updateCheck === 'none' ? u.updateNone : u.updateCheck)}</button></div>`}</div></section>
+    <section class="set-group"><h3>${esc(u.sKhata)}</h3><div class="set-card rows">
+      <button type="button" class="set-row danger" data-action="reset"><span>${esc(u.reset)}</span></button>
+      <button type="button" class="set-row danger" data-action="empty"><span>${esc(u.empty)}</span></button></div></section>`;
 }
 
 function customersView() {
@@ -327,11 +605,11 @@ function todayView() {
   const u = t();
   const now = new Date();
   const day = L.dayStats(s, now);
-  const list = L.visibleEntries(s).filter((v) => L.isSameDay(v.entry.at, now));
+  const list = L.visibleEntries(s).filter((v) => L.isSameDay(v.entry.at, now)).filter(notMatchedArrival);
   return `<div class="stats">
-      <div class="stat"><span class="label">${u.todaySales}</span><span class="value">${rupee(day.sales)}</span></div>
-      <div class="stat"><span class="label">${u.cashIn}</span><span class="value">${rupee(day.cash)}</span></div>
-      <div class="stat red"><span class="label">${u.newUdhaar}</span><span class="value">${rupee(day.newUdhaar)}</span></div>
+      <div class="stat"><span class="label">${u.todaySales}</span><span class="value" data-count="sales" data-value="${day.sales}">${rupee(day.sales)}</span></div>
+      <div class="stat green"><span class="label">${u.cashIn}</span><span class="value" data-count="cash" data-value="${day.cash}">${rupee(day.cash)}</span></div>
+      <div class="stat red"><span class="label">${u.newUdhaar}</span><span class="value" data-count="newUdhaar" data-value="${day.newUdhaar}">${rupee(day.newUdhaar)}</span></div>
     </div>
     <h2>${u.entriesToday} · ${day.saleCount} ${u.saleCount}, ${day.paymentCount} ${u.paymentCount}</h2>
     <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>
@@ -346,20 +624,33 @@ function versionText(u) {
 }
 
 function renderView() {
-  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView };
+  app.truth = reconcile(app.state);
+  const added = fresh.see(app.state.entries.map((e) => e.id));
+  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView, settings: settingsView };
   // Pinned at the top of every screen: a newer version to load, and the red "not saved" bar.
   const update = app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '';
   const warning = app.unsaved ? `<div class="save-warning" role="alert">${esc(notSavedText())}</div>` : '';
   const bars = update + warning;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
+  $('view').dataset.view = app.view;
+  countUp($('view'), rupee);
+  // A line was just written: bring it into sight so the shopkeeper sees it land.
+  if (added.length) $('view').querySelector('.entry.fresh')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
 }
 
 function renderTabs() {
   const icons = { home: ICON.khata, customers: ICON.people, stock: ICON.box, today: ICON.calendar };
-  $('tabs').innerHTML = Object.entries(t().tabs).map(([key, label]) =>
+  const nav = $('tabs');
+  // The marker stays one element across draws, so it can slide to the new tab.
+  if (!nav.querySelector('.tab-pill')) nav.innerHTML = '<span class="tab-pill" aria-hidden="true"></span><div class="tab-row"></div>';
+  const at = Object.keys(t().tabs).indexOf(app.view);
+  nav.classList.toggle('none', at < 0); // Settings is not a tab
+  nav.style.setProperty('--i', String(Math.max(at, 0)));
+  nav.querySelector('.tab-row').innerHTML = Object.entries(t().tabs).map(([key, label]) =>
     `<button type="button" data-tab="${key}" ${app.view === key ? 'aria-current="page"' : ''}><span class="tab-ico" aria-hidden="true">${icons[key]}</span>${label}</button>`).join('');
 }
 
+let dockTimer = 0;
 function renderDock() {
   const u = t();
   const parts = [];
@@ -375,6 +666,14 @@ function renderDock() {
   mic.disabled = !hasRecognition();
   mic.setAttribute('aria-label', u.status[app.status]);
   $('status').textContent = hasRecognition() ? u.status[app.status] : u.noMic;
+  // Nothing waiting on an answer: let the last exchange fade out instead of covering the list.
+  clearTimeout(dockTimer);
+  if (!app.pending && !app.udhaarOffer && app.status === 'idle' && (app.reply || app.heard || app.notice)) {
+    dockTimer = setTimeout(() => {
+      talk.classList.add('leaving');
+      setTimeout(() => { talk.classList.remove('leaving'); Object.assign(app, { reply: '', heard: '', notice: '' }); renderDock(); }, 220);
+    }, 4000);
+  }
 }
 
 // ---------- the confirm card ----------
@@ -446,25 +745,33 @@ function renderSheet() {
   }
   if (!p.draft && !p.error && p.req.intent !== 'remove') p = app.pending = refresh(app.state, p);
   const u = t();
-  const s = app.state;
   const { req, draft: d } = p;
+  // Fixing the last entry: balances on the card leave the old entry out.
+  const s = req.correctionOf ? L.withoutEntry(app.state, req.correctionOf) : app.state;
   sheet.hidden = false;
 
   if (req.intent === 'remove') {
-    sheet.innerHTML = `<h3>${u.removeTitle}</h3><p>${esc(app.reply)}</p>${actionsHtml(true)}`;
+    sheet.innerHTML = `<div class="sheet-body"><h3>${req.tapped ? u.removeThisTitle : u.removeTitle}</h3><p>${esc(app.reply)}</p></div>${actionsHtml(true)}`;
     return;
   }
 
-  let html = `<h3>${u.confirmTitle}</h3>${req.heard ? `<p class="heard">“${esc(req.heard)}”</p>` : ''}`;
+  const isReturn = req.intent === 'return';
+  let html = `<h3>${isReturn ? u.returnTitle : u.confirmTitle}</h3>${req.heard ? `<p class="heard">“${esc(req.heard)}”</p>` : ''}`;
+  // The money comes first, so the numbers to check are seen without scrolling the card.
+  if (d && req.intent === 'sale') html += `<div class="totals"><div>${u.total}<b>${rupee(d.total)}</b>${d.discount ? `<small>${rupee(d.subtotal)} − ${rupee(d.discount)}</small>` : ''}</div><div>${u.paid}<b>${rupee(d.paid)}</b>${d.upiPaid != null && d.upiPaid < d.paid ? `<small>UPI ${rupee(d.upiPaid)} + ${rupee(d.paid - d.upiPaid)}</small>` : ''}</div><div class="${d.udhaar ? 'red' : ''}">${u.udhaar}<b>${rupee(d.udhaar)}</b></div></div>`;
+  if (d && req.intent === 'payment') html += `<div class="totals"><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div></div>`;
+  // Udhaar said by voice ("Sunita ka 300 udhaar likh do"): the amount and what they will owe.
+  if (d && req.intent === 'udhaar_add') html += `<div class="totals"><div class="red">${u.udhaar}<b>${rupee(d.amount)}</b></div><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) + d.amount)}</b></div></div>`;
+  if (d && isReturn) html += `<div class="totals"><div>${u.returnAmount}<b>${rupee(d.amount)}</b></div>${d.customerId && d.refund === 'udhaar' ? `<div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div>` : ''}</div>`;
   if (req.intent !== 'stock_in') {
-    html += `<div class="field"><label for="cardCustomer">${u.customer}</label><select id="cardCustomer" data-field="customer">${customerOptions(req, req.intent === 'sale')}</select>`;
+    html += `<div class="field"><label for="cardCustomer">${u.customer}</label><select id="cardCustomer" data-field="customer">${customerOptions(req, req.intent === 'sale' || isReturn)}</select>`;
     if (req.customer?.status === 'new') {
       const shown = (app.lang !== 'en' && req.customer.local) || req.customer.name || '';
       html += `<input id="cardNewName" type="text" data-field="newName" value="${esc(shown)}" placeholder="${esc(u.namePlaceholder)}" autocomplete="off" enterkeyhint="done">`;
     }
     html += '</div>';
   }
-  if (req.intent === 'sale' || req.intent === 'stock_in') {
+  if (req.intent === 'sale' || req.intent === 'stock_in' || isReturn) {
     html += `<div class="lines-head">${u.item} · ${u.quantity}</div>`;
     req.lines.forEach((l, i) => {
       const item = l.itemId ? L.findItem(s, l.itemId) : null;
@@ -479,7 +786,7 @@ function renderSheet() {
       html += `<div class="line">
         <select data-field="item" data-i="${i}" aria-label="${u.item}">${first}${options}</select>
         <input type="number" inputmode="decimal" step="0.25" min="0" data-field="q" data-i="${i}" value="${value}" placeholder="${esc(unit)}" aria-label="${u.quantity} ${esc(unit)}">
-        <span class="amt">${priced && req.intent === 'sale' ? rupee(priced.amount) : esc(unit)}</span>
+        <span class="amt">${priced && (req.intent === 'sale' || isReturn) && priced.amount != null ? rupee(priced.amount) : esc(unit)}</span>
       </div>`;
     });
   }
@@ -490,11 +797,18 @@ function renderSheet() {
         <button type="button" class="quick" data-action="paid-all">${u.allPaid}</button>
         <button type="button" class="quick" data-action="paid-none">${u.allUdhaar}</button>
       </div>`;
-    if (d) html += `<div class="totals"><div>${u.total}<b>${rupee(d.total)}</b></div><div>${u.paid}<b>${rupee(d.paid)}</b></div><div class="${d.udhaar ? 'red' : ''}">${u.udhaar}<b>${rupee(d.udhaar)}</b></div></div>`;
+    // Split payment: how much of it came by UPI (the rest was cash); a discount off the bill.
+    if (req.upiPaid != null) html += `<div class="field"><label for="cardUpi">${u.upiPart} (₹)</label><input id="cardUpi" type="number" inputmode="decimal" min="0" data-field="upiPaid" value="${req.upiPaid / 100}"></div>`;
+    html += req.discount != null
+      ? `<div class="field"><label for="cardDiscount">${u.discount} (₹)</label><input id="cardDiscount" type="number" inputmode="decimal" min="0" data-field="discount" value="${req.discount / 100}"></div>`
+      : `<button type="button" class="text-btn" data-action="add-discount">${esc(u.addDiscount)}</button>`;
   }
-  if (req.intent === 'payment') {
+  if (isReturn) {
+    const pick = (mode, label) => `<button type="button" class="quick" data-action="refund-${mode}" aria-pressed="${req.refund === mode}">${esc(label)}</button>`;
+    html += `<div class="refund-row">${req.customer ? pick('udhaar', u.refundUdhaar) : ''}${pick('cash', u.refundCash)}</div>`;
+  }
+  if (req.intent === 'payment' || req.intent === 'udhaar_add') {
     html += `<div class="field"><label for="cardAmount">${u.amount} (₹)</label><input id="cardAmount" type="number" inputmode="decimal" min="0" data-field="amount" value="${req.amount != null ? req.amount / 100 : ''}"></div>`;
-    if (d) html += `<div class="totals"><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div></div>`;
   }
   if (req.intent === 'stock_in') {
     html += `<div class="field"><label for="cardCost">${u.cost} (₹)</label><input id="cardCost" type="number" inputmode="decimal" min="0" data-field="cost" value="${req.cost != null ? req.cost / 100 : ''}"></div>`;
@@ -502,8 +816,7 @@ function renderSheet() {
     html += `<div class="field"><label for="cardExpiry">${u.expiryOptional}</label><input id="cardExpiry" type="date" data-field="expiry" value="${esc(req.expiry || '')}"></div>`;
   }
   if (!d) html += `<p class="card-error">${u.errors[p.error] || u.errors.error}</p>`;
-  html += actionsHtml(Boolean(d));
-  sheet.innerHTML = html;
+  sheet.innerHTML = `<div class="sheet-body">${html}</div>${actionsHtml(Boolean(d))}`;
 }
 
 function actionsHtml(canSave) {
@@ -511,6 +824,7 @@ function actionsHtml(canSave) {
   return `<div class="actions">
     <button type="button" class="btn-save" data-action="save"${canSave ? '' : ' disabled'}>${u.save}</button>
     <button type="button" class="btn-cancel" data-action="cancel">${u.cancel}</button>
+    <p class="say-yes">${esc(u.sayYes)}</p>
   </div>`;
 }
 
@@ -544,9 +858,12 @@ function onCardChange(event) {
     if (field === 'customer') req.customer = el.value === '' ? null : el.value === 'new' ? req.customer : { status: 'matched', id: el.value };
     if (field === 'item') req.lines[i] = { ...req.lines[i], itemId: el.value || null, spoken: '' };
     if (field === 'q') req.lines[i] = { ...req.lines[i], q: num > 0 ? Math.round(num * L.Q) : null, amount: null };
+    if (field === 'item' || field === 'q') req.billTotal = null; // the bill said was for the old goods
     if (field === 'paid' && num >= 0) Object.assign(req, { paidMode: num === 0 ? 'none' : 'amount', paid: Math.round(num * 100) });
     if (field === 'amount') req.amount = num > 0 ? Math.round(num * 100) : null;
     if (field === 'cost') req.cost = num >= 0 ? Math.round(num * 100) : null;
+    if (field === 'discount') req.discount = num >= 0 ? Math.round(num * 100) : 0;
+    if (field === 'upiPaid') req.upiPaid = num >= 0 ? Math.round(num * 100) : null;
   });
 }
 
@@ -563,6 +880,8 @@ function applyOutcome(out, { follow = true } = {}) {
   app.pending = out.pending;
   app.reply = out.say;
   app.showExamples = Boolean(out.notUnderstood);
+  // Auto mode stuck on English and the sentence made no sense: listen in Hindi next time.
+  if (out.notUnderstood && app.langMode === 'auto' && app.lang === 'en') { app.lang = 'hi'; remember('bolkhata.lang', 'hi'); }
   if (out.notUnderstood && !app.pending) app.view = 'home';
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
   if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
@@ -601,20 +920,210 @@ async function handleUtterance(text, { voice, follow = true }) {
   if (!heard) return;
   app.heard = heard;
   app.notice = '';
+  app.spoke = true;
+  if (app.udhaarOffer && !app.pending && await answerUdhaarOffer(heard)) return;
   app.status = 'thinking';
   renderDock();
-  let out;
-  try {
-    out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang, lock: app.langMode !== 'auto' || !follow });
-  } catch (err) {
-    console.error(err);
-    out = { state: app.state, pending: null, say: t().error, lang: app.lang };
+  let out = null;
+  const wasIdle = !app.pending;
+  // "Ask AI first" (Settings): a new sentence goes to the AI; if it can't read it, the app's own reader does.
+  if (wasIdle && app.aiFirst && aiReady() && navigator.onLine) out = await askAi(heard, app.lang);
+  if (!out) {
+    try {
+      out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang, lock: app.langMode !== 'auto' || !follow });
+    } catch (err) {
+      console.error(err);
+      out = { state: app.state, pending: null, say: t().error, lang: app.lang };
+    }
+  }
+  // The built-in reader could not read it: ask the AI (the server's key or the owner's own).
+  if (out.notUnderstood && wasIdle && aiReady() && !app.aiFirst) {
+    const viaAi = await askAi(heard, out.lang || app.lang);
+    if (viaAi) out = viaAi;
+  }
+  if (out.action === 'bank_check') {
+    applyOutcome(out, { follow });
+    await runBankCheck('');
+    return;
   }
   const reply = applyOutcome(out, { follow });
   await sayAloud(reply, out.lang || app.lang);
   // Keep the conversation going hands-free: listen for the answer by itself.
   const p = app.pending;
-  if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) startListening();
+  if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) listenAfterPause();
+}
+
+// ---------- payment truth: money arriving, bank checks, unpaid UPI ----------
+
+const nameFor = (id, lang = app.lang) => (id ? personName(L.findCustomer(app.state, id), lang) : '');
+
+// Money reported by a soundbox line, a payment alert (Android app) or a bank SMS.
+async function announceArrival(arrival, { now = new Date() } = {}) {
+  const lang = app.lang;
+  const R = replies(lang);
+  let out;
+  try {
+    out = addArrival(app.state, arrival, { now });
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  app.state = out.state;
+  persist();
+  app.reply = out.matched ? R.paymentArrived(nameFor(out.matched.customerId, lang), money(out.matched.amount)) : R.paymentNoSale(money(arrival.amount));
+  render();
+  await sayAloud(app.reply, lang);
+}
+
+// Read the day's bank SMS (may be none), then ask about each UPI sale that never arrived.
+async function runBankCheck(smsText = '') {
+  const res = bankCheck(app.state, smsText, { now: new Date() });
+  app.state = res.state;
+  persist();
+  app.unpaid = res.missing;
+  await askNextUnpaid(true);
+}
+
+async function askNextUnpaid(first = false) {
+  const lang = app.lang;
+  const R = replies(lang);
+  const next = (app.unpaid || []).shift();
+  app.udhaarOffer = null;
+  if (!next) {
+    if (first) { app.reply = R.bankAllClear; render(); await sayAloud(app.reply, lang); }
+    return;
+  }
+  app.reply = R.notReceived(nameFor(next.customerId, lang), money(next.amount));
+  if (next.customerId) app.udhaarOffer = next;
+  render();
+  await sayAloud(app.reply, lang);
+  // Voice-first: wait for "haan" or "nahi" without a tap.
+  if (app.udhaarOffer && canListen() && navigator.onLine) listenAfterPause();
+  else if (!next.customerId) await askNextUnpaid();
+}
+
+async function putOnUdhaar(entryId, heard = '') {
+  const lang = app.lang;
+  const R = replies(lang);
+  const e = L.findEntry(app.state, entryId);
+  try {
+    app.state = moveToUdhaar(app.state, entryId, { now: new Date(), heard }).state;
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  persist();
+  const bal = L.balanceOf(app.state, e.customerId);
+  app.reply = `${R.movedToUdhaar} ${R.balance(nameFor(e.customerId, lang), bal / 100)}`; // rupees as a number, like dialog.js
+  app.udhaarOffer = null;
+  render();
+  await sayAloud(app.reply, lang);
+}
+
+// "haan" / "nahi" to "…nahi aaye, udhaar mein daal doon?". Anything else is a new sentence.
+async function answerUdhaarOffer(heard) {
+  const offer = app.udhaarOffer;
+  const yn = parseYesNo(heard);
+  if (yn.answer === 'yes') { await putOnUdhaar(offer.entryId, heard); await askNextUnpaid(); return true; }
+  if (yn.answer === 'no') {
+    app.udhaarOffer = null;
+    app.reply = replies(app.lang).leftAsIs;
+    render();
+    await sayAloud(app.reply, app.lang);
+    await askNextUnpaid();
+    return true;
+  }
+  app.udhaarOffer = null;
+  return false;
+}
+
+function demoPanelHtml() {
+  const u = t();
+  return `<details class="demo-panel" open><summary>${esc(u.demoTitle)}</summary>
+    <div class="demo-row"><input id="demoAmount" type="number" inputmode="numeric" value="38" aria-label="₹">
+      <button type="button" data-action="demo-soundbox">${esc(u.demoSoundbox)}</button></div>
+    <textarea id="demoSms" rows="2" placeholder="${esc(u.demoSms)}"></textarea>
+    <div class="demo-row"><button type="button" data-action="demo-bank">${esc(u.demoBank)}</button>
+      <button type="button" data-action="reset">${esc(u.reset)}</button></div>
+  </details>`;
+}
+
+// The soundbox line is spoken by the phone itself, then read back through the same
+// parser a live soundbox would go through.
+async function demoSoundbox() {
+  const amt = Number($('demoAmount')?.value);
+  if (!(amt > 0)) return;
+  const line = `PhonePe par ${amt} rupaye prapt hue`;
+  await sayAloud(line, 'hi');
+  const heard = parseSoundbox(line);
+  if (heard) await announceArrival({ amount: heard.amount, source: 'soundbox', app: heard.app });
+}
+
+// For the Android app (Trupti's native.js): payment alerts and SMS come in as raw text.
+//   window.BolKhata.onPaymentText(JSON.stringify({ source: 'notification' | 'sms', pkg, title, text, at }))
+window.BolKhata = {
+  onPaymentText(raw) {
+    let msg;
+    try { msg = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { return false; }
+    if (!msg) return false;
+    if (msg.source === 'sms') {
+      const m = parseBankSms(msg.text || msg.body);
+      if (m) announceArrival({ amount: m.amount, source: 'sms', payer: m.payer, ref: m.ref });
+      return Boolean(m);
+    }
+    const a = parsePaymentAlert({ app: msg.pkg || msg.packageName || '', title: msg.title || '', text: msg.text || '' });
+    if (a) announceArrival({ amount: a.amount, source: 'alert', payer: a.payer, ref: a.ref, app: a.app });
+    return Boolean(a);
+  },
+  bankCheck: (smsText) => runBankCheck(smsText),
+};
+
+// ---------- AI fallback (server.js + llm.js, only with LLM_API_KEY) ----------
+
+app.ai = false;
+fetch('/api/health').then((r) => (r.ok ? r.json() : null)).then((h) => { app.ai = Boolean(h?.llm); }).catch(() => {});
+
+const AI_KEY = 'bolkhata.aiKey';
+// A key the shop pasted in Settings (for copies with no AI server, like GitHub Pages).
+const aiKey = () => recall(AI_KEY);
+const aiReady = () => app.ai || Boolean(aiKey());
+// Groq keys start with gsk_; anything else is taken as a Gemini (AI Studio) key.
+function askOwnKey(text, context, timeoutMs = 4500) {
+  const key = aiKey();
+  return key.startsWith('gsk_') ? askGroq(text, context, { key, timeoutMs }) : askGemini(text, context, { key, timeoutMs });
+}
+
+async function askAi(heard, lang) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500); // Gemini 2 s + Groq 2 s + network
+  try {
+    let answer;
+    if (app.ai) {
+      const res = await fetch('/api/parse', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ text: heard, context: aiContext(app.state) }),
+      });
+      const body = await res.json();
+      answer = body?.ok ? body.result : null;
+    } else {
+      answer = await askOwnKey(heard, aiContext(app.state));
+    }
+    const p = answer ? fromAi(answer, app.state, lang) : null;
+    if (!p) return null;
+    const out = respondParsed(app.state, heard, p, { now: new Date(), lang });
+    return out.notUnderstood ? null : out;
+  } catch {
+    return null; // offline, slow or failed: keep "didn't understand"
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// After the app speaks, wait a moment before listening, so the mic does not catch the
+// end of the app's own voice (or the room's echo of it) as an answer.
+const ECHO_PAUSE_MS = 400;
+function listenAfterPause() {
+  setTimeout(() => { if (app.status === 'idle' && !app.listening) startListening(); }, ECHO_PAUSE_MS);
 }
 
 function startListening() {
@@ -669,6 +1178,7 @@ async function onSave() {
   const nameBox = $('cardNewName');
   if (nameBox) applyTypedName(nameBox.value);
   const lang = app.pending.req.lang || app.lang;
+  const tapped = Boolean(app.pending.req.tapped);
   let out;
   try {
     out = commit(app.state, app.pending, new Date());
@@ -678,7 +1188,9 @@ async function onSave() {
     return;
   }
   stopListening();
-  const reply = applyOutcome(out);
+  let reply = applyOutcome(out);
+  if (tapped && out.saved?.reverses) { reply = UI[lang].removedThis; app.reply = reply; renderDock(); }
+  app.openEntry = null;
   await sayAloud(reply, lang);
 }
 
@@ -807,17 +1319,25 @@ document.addEventListener('click', (event) => {
   if (!el) return;
   const { tab, go, lang, customer, example, action, editItem } = el.dataset;
   if (tab || go) {
-    app.view = tab || go;
-    app.prefill = null;
-    render();
-    $('view').scrollTop = 0;
+    const order = [...Object.keys(t().tabs), 'settings'];
+    let next = tab || go;
+    if (next === 'settings' && app.view === 'settings') next = app.lastView || 'home'; // the gear also closes Settings
+    if (next === 'settings') app.lastView = app.view;
+    const dir = Math.sign(order.indexOf(next) - order.indexOf(app.view));
+    if (!app.pending && !app.udhaarOffer) Object.assign(app, { reply: '', heard: '', notice: '' });
+    app.openEntry = null;
+    swap(() => {
+      app.view = next;
+      app.prefill = null;
+      render();
+      $('view').scrollTop = 0;
+    }, dir);
   } else if (lang) {
     stopListening();
     app.langMode = lang;
     remember('bolkhata.langMode', lang);
     if (lang !== 'auto') app.lang = lang;
     remember('bolkhata.lang', app.lang);
-    setLangMenu(false);
     render();
   } else if (editItem) {
     app.editItem = app.editItem === editItem ? null : editItem;
@@ -829,11 +1349,57 @@ document.addEventListener('click', (event) => {
     handleUtterance(t().examples[Number(example)], { voice: false, follow: false });
   } else if (action === 'save') onSave();
   else if (action === 'cancel') onCancel();
-  else if (action === 'reload') location.reload();
+  else if (action === 'reload') runUpdate();
+  else if (action === 'check-update') { app.updateCheck = 'checking'; renderView(); checkForUpdate({ asked: true }); }
+  else if (action === 'notes') setNotes(!notesOn()).then(() => { eveningNote(); renderView(); });
+  else if (action === 'to-udhaar') putOnUdhaar(el.dataset.entry);
+  else if (action === 'drive-connect') connectDrive();
+  else if (action === 'drive-sync') syncNow({ interactive: true });
+  else if (action === 'drive-off') disconnectDrive();
+  else if (action === 'edit-entry') editEntry(el.dataset.entry);
+  else if (action === 'upi-got') markUpiReceived(el.dataset.entry);
+  else if (action === 'voice-rate') { setVoiceRate(Number(el.dataset.rate)); renderView(); }
+  else if (action === 'voice-test') { stopSpeaking(); speak(t().voiceSample, app.lang); }
+  else if (action === 'add-discount') editCard((req) => { req.discount = req.discount ?? 0; });
+  else if (action === 'refund-udhaar') editCard((req) => { req.refund = 'udhaar'; });
+  else if (action === 'refund-cash') editCard((req) => { req.refund = 'cash'; });
+  else if (action === 'remove-entry') removeEntry(el.dataset.entry);
+  else if (action === 'tour') { app.view = 'home'; render(); startPhoneTour(); }
+  else if (action === 'copy-link') {
+    navigator.clipboard?.writeText(el.dataset.url).then(() => {
+      app.copied = true;
+      renderView();
+      setTimeout(() => { app.copied = false; if (app.view === 'settings') renderView(); }, 2000);
+    }).catch(() => window.prompt('', el.dataset.url));
+  } else if (action === 'ai-first') {
+    app.aiFirst = !app.aiFirst;
+    remember('bolkhata.aiFirst', app.aiFirst ? '1' : '0');
+    renderView();
+  } else if (action === 'ai-remove') {
+    try { localStorage.removeItem(AI_KEY); } catch { /* nothing kept */ }
+    app.aiFirst = false;
+    remember('bolkhata.aiFirst', '0');
+    app.aiCheck = null;
+    renderView();
+  }
+  else if (action === 'toggle-sound') {
+    app.muted = !app.muted;
+    remember('bolkhata.muted', app.muted ? '1' : '0');
+    if (app.muted) stopSpeaking();
+    renderHeader();
+    if (app.view === 'settings') renderView();
+  } else if (action === 'install' && installOffer) {
+    const offer = installOffer;
+    installOffer = null;
+    offer.prompt().finally(render);
+  }
+  else if (action === 'demo-soundbox') demoSoundbox();
+  else if (action === 'demo-bank') runBankCheck($('demoSms')?.value || '');
   else if (action === 'paid-all') editCard((req) => { req.paidMode = 'all'; });
   else if (action === 'paid-none') editCard((req) => { Object.assign(req, { paidMode: 'none', paid: 0 }); });
   else if (action === 'empty') {
     if (window.confirm(t().emptyConfirm)) {
+      if (app.drive.linked) disconnectDrive(); // a fresh khata must not merge with the old one on Drive
       app.state = L.emptyState();
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '', view: 'home' });
@@ -842,12 +1408,190 @@ document.addEventListener('click', (event) => {
   }
   else if (action === 'reset') {
     if (window.confirm(t().resetConfirm)) {
+      if (app.drive.linked) disconnectDrive(); // a fresh khata must not merge with the old one on Drive
       app.state = buildSampleState(new Date());
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
       render();
     }
   }
+});
+
+// ---------- the guided demo ("डेमो देखें") ----------
+// Walks a viewer through the real app: the day's money, speaking a sale, the read-back card,
+// a UPI payment arriving, fixing a line, Settings. Taps still reach the app underneath.
+const TOUR_TEXT = {
+  hi: {
+    labels: { next: 'आगे', done: 'समाप्त', skip: 'छोड़ें', of: (a, b) => `${a} / ${b}` },
+    day: 'यह आज का हिसाब है: कितना बिका, और UPI का पैसा सच में आया (✔) या अभी अटका है (⏳)।',
+    mic: 'माइक दबाकर बोलिए, जैसे "सुनीता ने 2 किलो चावल लिया UPI से"। या नीचे वाला बटन दबाइए, ऐप वही वाक्य ले लेगा।',
+    sayIt: 'यह वाक्य भेजो',
+    card: 'ऐप ने जो समझा, वो पढ़कर सुनाता है। "हाँ" बोलिए या "सही है, लिखो" दबाइए। कुछ गलत हो तो यहीं बदल दीजिए।',
+    saved: 'एंट्री लिख गई। UPI ⏳ का मतलब: पैसा अभी आया नहीं दिखा।',
+    pay: 'अब ग्राहक ने UPI से पैसे भेजे। साउंडबॉक्स या पेमेंट-ऐप का संदेश ऐप खुद पढ़ता है और मिलान करता है।',
+    payIt: 'पैसा आने का संदेश भेजो',
+    tick: 'मिल गया: UPI ✔। ऐसे हर UPI का सच दिखता है, और जो नहीं आया वो उधार में डाल सकते हैं।',
+    fix: 'किसी भी एंट्री को दबाइए: बोला गया वाक्य दिखेगा, और "बदलें" या "हटाएँ"।',
+    gear: 'सेटिंग्स: Google Drive से जोड़िए, ताकि फ़ोन खोने पर भी खाता सुरक्षित रहे और लैपटॉप पर पूरा खाता दिखे।',
+    tabs: 'ग्राहक: किसका कितना बाकी, WhatsApp पर याद दिलाएँ। सामान: स्टॉक और दाम। आज: दिन का पूरा हिसाब।',
+  },
+  mr: {
+    labels: { next: 'पुढे', done: 'संपले', skip: 'सोडा', of: (a, b) => `${a} / ${b}` },
+    day: 'हा आजचा हिशोब: किती विकले, आणि UPI चे पैसे खरोखर आले (✔) की अडकले (⏳).',
+    mic: 'माइक दाबून बोला, जसे "सुनीताने 2 किलो तांदूळ घेतले UPI ने". किंवा खालचे बटण दाबा, ॲप तेच वाक्य घेईल.',
+    sayIt: 'हे वाक्य पाठवा',
+    card: 'ॲपने जे समजले ते वाचून दाखवते. "हो" बोला किंवा "बरोबर, लिहा" दाबा. काही चुकले तर इथेच बदला.',
+    saved: 'नोंद लिहिली. UPI ⏳ म्हणजे: पैसे अजून आलेले दिसले नाहीत.',
+    pay: 'आता ग्राहकाने UPI ने पैसे पाठवले. साउंडबॉक्स किंवा पेमेंट-ॲपचा संदेश ॲप स्वतः वाचते आणि जुळवते.',
+    payIt: 'पैसे आल्याचा संदेश पाठवा',
+    tick: 'मिळाले: UPI ✔. असे प्रत्येक UPI चे सत्य दिसते, आणि न आलेले उधारीत टाकता येते.',
+    fix: 'कोणत्याही नोंदीवर दाबा: बोललेले वाक्य दिसेल, आणि "बदला" किंवा "काढा".',
+    gear: 'सेटिंग्ज: Google Drive ला जोडा, म्हणजे फोन हरवला तरी खाते सुरक्षित राहील आणि लॅपटॉपवर पूर्ण खाते दिसेल.',
+    tabs: 'ग्राहक: कोणाचे किती बाकी, WhatsApp वर आठवण. माल: स्टॉक आणि किंमत. आज: दिवसाचा पूर्ण हिशोब.',
+  },
+  en: {
+    labels: { next: 'Next', done: 'Done', skip: 'Skip', of: (a, b) => `${a} / ${b}` },
+    day: "Today's hisaab: what was sold, and whether UPI money really arrived (✔) or is still pending (⏳).",
+    mic: 'Tap the mic and speak, like "Sunita took 2 kg rice, paid by UPI". Or press the button below and the app takes that sentence.',
+    sayIt: 'Send this sentence',
+    card: 'The app reads back what it understood. Say "haan" or tap "Correct, save". If something is wrong, change it right here.',
+    saved: 'Saved. UPI ⏳ means the money has not been seen yet.',
+    pay: 'Now the customer pays by UPI. The app reads the soundbox or payment-app message itself and matches it.',
+    payIt: 'Send the payment message',
+    tick: 'Matched: UPI ✔. Every UPI shows its truth, and what never came can go on udhaar.',
+    fix: 'Tap any entry: you see the sentence that was said, and "Change" or "Remove".',
+    gear: 'Settings: connect Google Drive so the khata is safe even if the phone is lost, and the laptop shows the full khata.',
+    tabs: 'Customers: who owes what, WhatsApp reminders. Stock: items and prices. Today: the whole day.',
+  },
+};
+const TOUR_SENTENCE = { hi: 'Sunita ne 2 kilo chawal liya UPI se', mr: 'Sunita ne 2 kilo tandul ghetla UPI ne', en: 'Sunita took 2 kg rice paid by UPI' };
+
+// The newest UPI sale whose money has not been seen yet: the one the demo pays for.
+function waitingUpiSale() {
+  const truth = reconcile(app.state);
+  return [...app.state.entries].reverse().find((e) => truth.rows.get(e.id)?.status === 'waiting');
+}
+
+function phoneTour() {
+  const x = TOUR_TEXT[app.lang] || TOUR_TEXT.hi;
+  let paid = false;
+  const home = () => { if (app.view !== 'home') { app.view = 'home'; render(); } };
+  return [{
+    target: '.hisaab', text: x.day, before: home,
+  }, {
+    target: '#mic', text: x.mic,
+    action: { label: x.sayIt, run: () => handleUtterance(TOUR_SENTENCE[app.lang] || TOUR_SENTENCE.hi, { voice: false, follow: false }) },
+    waitFor: () => app.pending?.kind === 'confirm',
+  }, {
+    target: '#sheet', text: x.card, waitFor: () => !app.pending, top: true,
+  }, {
+    target: '.khata-card .entry', text: x.saved, before: home,
+  }, {
+    target: '.hisaab', text: x.pay,
+    action: {
+      label: x.payIt,
+      run: () => {
+        const sale = waitingUpiSale();
+        if (!sale) return;
+        const name = sale.customerId ? L.findCustomer(app.state, sale.customerId)?.name : '';
+        paid = window.BolKhata.onPaymentText(JSON.stringify({ source: 'notification', pkg: 'com.phonepe.app', title: 'Payment received',
+          text: `${name || 'Customer'} paid you ₹${sale.paid / 100}`, at: new Date().toISOString() }));
+      },
+    },
+    waitFor: () => paid,
+  }, {
+    target: '.hisaab', text: x.tick,
+  }, {
+    target: '.khata-card .entry[data-open-entry]', text: x.fix,
+  }, {
+    target: '#settingsBtn', text: x.gear,
+  }, {
+    target: '#tabs', text: x.tabs,
+  }];
+}
+const startPhoneTour = () => startTour(phoneTour(), { labels: (TOUR_TEXT[app.lang] || TOUR_TEXT.hi).labels });
+
+// Tap a ledger line to open it (what was said, change, remove); tap again to close.
+document.addEventListener('click', (event) => {
+  if (event.target.closest('button, a, input, select, summary')) return;
+  const row = event.target.closest('[data-open-entry]');
+  if (!row) return;
+  app.openEntry = app.openEntry === row.dataset.openEntry ? null : row.dataset.openEntry;
+  renderView();
+});
+document.addEventListener('keydown', (event) => {
+  const row = event.target.closest?.('[data-open-entry]');
+  if (row && (event.key === 'Enter' || event.key === ' ') && event.target === row) { event.preventDefault(); row.click(); }
+});
+
+// The owner says the UPI money did come (seen in the bank app): record it as an arrival
+// the owner reported, matched to this customer, so the line turns ✔.
+async function markUpiReceived(id) {
+  const e = L.findEntry(app.state, id);
+  if (!e) return;
+  const amount = e.upiPaid ?? (e.type === 'sale' ? e.paid : e.amount);
+  const payer = e.customerId ? L.findCustomer(app.state, e.customerId)?.name || null : null;
+  app.openEntry = null;
+  // Matching looks for money within minutes of the sale, so the owner's word is filed at the sale's time.
+  await announceArrival({ amount, source: 'voice', payer }, { now: new Date(new Date(e.at).getTime() + 1000) });
+}
+// Voices arrive a moment after the page loads: refresh the picker when they do.
+if (canSpeak()) window.speechSynthesis.addEventListener?.('voiceschanged', () => { if (app.view === 'settings') renderView(); });
+document.addEventListener('change', (event) => {
+  if (event.target.dataset.setting !== 'voice') return;
+  setVoiceChoice(app.lang, event.target.value);
+  stopSpeaking();
+  speak(t().voiceSample, app.lang);
+});
+
+// Change a saved line: the same card as a new entry, filled in; saving replaces the old one.
+function editEntry(id) {
+  const e = L.findEntry(app.state, id);
+  if (!e) return;
+  const customer = e.customerId ? { status: 'matched', id: e.customerId } : null;
+  let req;
+  if (e.type === 'sale') {
+    req = { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, spoken: '', q: l.q, amount: null })),
+      paidMode: e.udhaar === 0 ? 'all' : e.paid === 0 ? 'none' : 'amount', paid: e.paid, via: e.via, discount: e.discount ?? null, upiPaid: e.upiPaid ?? null };
+  } else if (e.type === 'return') req = { intent: 'return', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, spoken: '', q: l.q, amount: null })), amount: e.amount, refund: e.refund };
+  else if (e.type === 'payment') req = { intent: 'payment', customer, amount: e.amount, lines: [], via: e.via };
+  else if (e.type === 'opening_balance') req = { intent: 'udhaar_add', customer, amount: e.amount, lines: [] };
+  else if (e.type === 'stock_in') req = { intent: 'stock_in', customer: null, lines: e.lines.map((l) => ({ itemId: l.itemId, spoken: '', q: l.q, amount: null })), cost: e.cost, supplier: e.supplier, expiry: e.expiry };
+  else return;
+  Object.assign(req, { lang: app.lang, heard: e.heard || '', correctionOf: e.id, missing: [] });
+  stopListening();
+  app.pending = refresh(app.state, { kind: 'confirm', req, draft: null, questions: 0 });
+  Object.assign(app, { reply: '', heard: '', notice: '' });
+  render();
+}
+
+function removeEntry(id) {
+  const e = L.findEntry(app.state, id);
+  if (!e) return;
+  stopListening();
+  app.pending = { kind: 'confirm', req: { intent: 'remove', entryId: id, lang: app.lang, heard: '', lines: [], tapped: true }, draft: null, questions: 0 };
+  Object.assign(app, { reply: t().removeThis(summarise(app.state, e, app.lang)), heard: '', notice: '' });
+  render();
+}
+
+// The owner's own AI key: checked once with a tiny request, then kept on this phone only.
+document.addEventListener('submit', async (event) => {
+  if (event.target.id !== 'aiKeyForm') return;
+  event.preventDefault();
+  const key = event.target.elements.key.value.trim();
+  if (!key) return;
+  app.aiCheck = 'checking';
+  renderView();
+  const before = recall(AI_KEY);
+  remember(AI_KEY, key);
+  try {
+    await askOwnKey('Sunita ne 50 rupaye diye', aiContext(app.state), 8000);
+    app.aiCheck = null;
+  } catch {
+    if (before) remember(AI_KEY, before); else { try { localStorage.removeItem(AI_KEY); } catch { /* nothing kept */ } }
+    app.aiCheck = 'bad';
+  }
+  renderView();
 });
 
 $('mic').addEventListener('click', () => {
@@ -858,24 +1602,11 @@ $('mic').addEventListener('click', () => {
   startListening();
 });
 
-function setLangMenu(open) {
-  $('langMenu').hidden = !open;
-  $('langBtn').setAttribute('aria-expanded', String(open));
-  if (open) $('langMenu').querySelector('[aria-checked="true"]')?.focus();
-}
-$('langBtn').addEventListener('click', () => setLangMenu($('langMenu').hidden));
-document.addEventListener('click', (event) => {
-  if (!$('langMenu').hidden && !event.target.closest('.lang-pick')) setLangMenu(false);
-});
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !$('langMenu').hidden) { setLangMenu(false); $('langBtn').focus(); }
-});
-
-$('mute').addEventListener('click', () => {
-  app.muted = !app.muted;
-  remember('bolkhata.muted', app.muted ? '1' : '0');
-  if (app.muted) stopSpeaking();
-  renderHeader();
+$('install').addEventListener('click', () => {
+  if (!installOffer) return;
+  const offer = installOffer;
+  installOffer = null;
+  offer.prompt().finally(render);
 });
 
 $('typeForm').addEventListener('submit', (event) => {
@@ -907,6 +1638,7 @@ window.addEventListener('offline', renderHeader);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
 render();
+if (new URLSearchParams(location.search).has('tour')) setTimeout(startPhoneTour, 600);
 
 // Install button. Android Chrome says when the app can be installed; we keep that
 // offer and show our own 📲 button, because shopkeepers rarely open Chrome's menu.
@@ -915,17 +1647,12 @@ window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
   installOffer = event;
   renderHeader();
+  if (app.view === 'settings') renderView();
 });
 window.addEventListener('appinstalled', () => {
   installOffer = null;
   renderHeader();
-});
-$('install').addEventListener('click', async () => {
-  if (!installOffer) return;
-  const offer = installOffer;
-  installOffer = null;
-  await offer.prompt();
-  renderHeader();
+  if (app.view === 'settings') renderView();
 });
 
 // Keep a copy of the app on the phone so it opens without internet (see sw.js).
@@ -933,17 +1660,42 @@ $('install').addEventListener('click', async () => {
 // A shop keeps BolKhata open all day, so a fix on the live link would never load. When the
 // app comes back to the screen, check the live version; if it is newer, show a bar to load
 // it. Never reload by itself: that could drop an entry the shopkeeper is confirming.
-async function checkForUpdate() {
-  if (!VERSION.commit || app.updateReady || !navigator.onLine) return; // local copies have no version
+// A new version on the live site: show the bar, and a phone notification once per version.
+async function checkForUpdate({ asked = false } = {}) {
+  if (app.updateReady || !navigator.onLine) {
+    if (asked) { app.updateCheck = null; renderView(); }
+    return;
+  }
   try {
-    const text = await (await fetch('./version.js', { cache: 'no-store' })).text();
-    const live = (text.match(/commit: '([0-9a-f]+)'/) || [])[1];
-    if (live && live !== VERSION.commit) {
+    const info = await newerVersion();
+    if (info) {
       app.updateReady = true;
-      renderView();
+      app.updateInfo = info;
+      if (recall('bolkhata.notifiedVersion') !== info.commit) {
+        remember('bolkhata.notifiedVersion', info.commit);
+        const u = t();
+        notify(NOTE.update, u.updateNoteTitle, u.updateNoteBody).catch(() => {});
+      }
     }
-  } catch { /* offline or slow: check again next time */ }
+    app.updateCheck = info ? null : asked ? 'none' : null;
+  } catch {
+    app.updateCheck = null; // offline or slow: check again next time
+  }
+  renderView();
 }
+
+async function runUpdate() {
+  try {
+    if (await applyUpdate(app.updateInfo)) return;
+    app.reply = t().updateNeedsApk; // this Android app has no updater yet: it needs a new APK
+  } catch (err) {
+    console.error(err);
+    app.reply = t().updateFailed;
+  }
+  render();
+}
+startedOk();
+setInterval(checkForUpdate, 30 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 setTimeout(checkForUpdate, 15000);
 
@@ -954,20 +1706,3 @@ if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Offline copy not set up:', err));
 }
-
-// Digits on screen follow the language: ₹१,२०० in हिन्दी and मराठी, ₹1,200 in English.
-// Display only: stored numbers, typed boxes and the sentence as heard stay unchanged.
-const DEVANAGARI_DIGITS = '०१२३४५६७८९';
-const KEEP_DIGITS = '.heard, input, textarea, .version';
-function localDigits(root) {
-  if (app.lang === 'en') return;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (!/[0-9]/.test(n.nodeValue) || n.parentElement?.closest(KEEP_DIGITS)) continue;
-    n.nodeValue = n.nodeValue.replace(/[0-9]/g, (d) => DEVANAGARI_DIGITS[d]);
-  }
-}
-new MutationObserver((changes) => {
-  for (const c of changes) localDigits(c.target.nodeType === 1 ? c.target : c.target.parentNode || document.body);
-}).observe(document.body, { childList: true, subtree: true, characterData: true });
-localDigits(document.body);
