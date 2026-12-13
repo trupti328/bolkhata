@@ -28,9 +28,9 @@ import { buildDigest, series, PERIOD_COMPARE } from './lib/digest.js';
 import { runNightly, untold, markTold, emptyNightly, clearAlert, isCleared } from './lib/nightly.js';
 import { DIGEST_TEXT, DASH_TEXT, alertText, alertFigure, nightNote, weekdayOf } from './lib/digest-text.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
-import { startTour } from './tour.js';
+import { startTour, stopTour } from './tour.js';
 import { parseImportRows, applyImport, buildTemplateCsv, CSV_READ, isCsvFile, stripBom } from './lib/import.js';
-import { ONBOARD_KEY, ONBOARD_STEP_KEY, VOICE_STOCK_EXAMPLE, isUntouchedSample, shouldOnboard, hasSkipFlag, readSetupProgress, addCustomerWithOpening, firstSaleExample } from './lib/onboarding.js';
+import { ONBOARD_KEY, ONBOARD_STEP_KEY, SETUP_LAST, VOICE_STOCK_EXAMPLE, isUntouchedSample, shouldOnboard, hasSkipFlag, readSetupProgress, addCustomerWithOpening, firstSaleExample } from './lib/onboarding.js';
 import { APK_URL, androidBrowser, newerApk, siteApkBuild, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
 
 const STORE = 'bolkhata.v1';
@@ -96,6 +96,12 @@ function recall(key) {
 function remember(key, value) {
   try { localStorage.setItem(key, value); } catch { /* a setting not kept is harmless */ }
 }
+function forget(key) {
+  try { localStorage.removeItem(key); } catch { /* nothing kept, nothing to clear */ }
+}
+// Set while the khata is the demo sample shop (demo chosen, or setup skipped on it): Home then
+// shows a bar to start the shopkeeper's own shop, and the end of the demo tour points to it.
+const DEMO_SHOP = 'bolkhata.demoShop';
 
 // Language mode: 'auto' follows the language spoken; 'hi' / 'mr' / 'en' lock it.
 const storedMode = recall('bolkhata.langMode');
@@ -142,6 +148,10 @@ app.problem = loaded.problem;
 // If even the first save failed (storage blocked), warn from the start.
 app.unsaved = app.locked || recall(STORE) === null;
 if (loaded.problem === 'keptAside') app.notice = t().keptAside;
+
+// Screens by name. The ui-text keys stay as first written: step3* is the items screen, step4* old
+// udhaar, step5* replies, step6* the first sale; the Drive screen uses drive* keys.
+const OB = { START: 0, LANG: 1, SHOP: 2, DRIVE: 3, ITEMS: 4, UDHAAR: 5, REPLIES: 6, SALE: SETUP_LAST };
 
 function newOnboardState() {
   return { step: 0, paused: false, voiceTry: false, udhaarRows: [{ name: '', amount: '' }], firstCustomerId: null };
@@ -282,7 +292,8 @@ async function connectDrive() {
     await getToken({ interactive: true });
     const remote = await readKhata();
     if (remote.khata && remote.khata.entries?.length) {
-      if (!window.confirm(t().driveAdopt)) return;
+      // Nothing written on this phone yet (a new phone, or setup): take the Drive khata without asking.
+      if (app.state.entries.length && !window.confirm(t().driveAdopt)) return;
       keepAside(JSON.stringify(app.state));
       app.state = { ...remote.khata, idTag: newIdTag() };
     } else {
@@ -297,6 +308,40 @@ async function connectDrive() {
     console.warn('Drive connect:', err.message);
     app.drive.status = 'error';
     renderDriveRow();
+  }
+}
+
+// The Drive screen in setup: connect, then carry on. A khata that came back from Drive (a new
+// phone) already has its items and customers, so setup goes on to the replies screen.
+async function connectDriveInSetup() {
+  if (!app.onboard) return;
+  app.onboard.driveStatus = 'working';
+  render();
+  await connectDrive();
+  if (!app.onboard) return;
+  // Tapped "later" while Google's window was still open: the sign-in may still finish, but
+  // setup has moved on, so only redraw (Settings shows the Drive state) and don't jump back.
+  if (app.onboard.step !== OB.DRIVE) {
+    app.onboard.driveStatus = app.drive.linked ? 'linked' : '';
+    render();
+    return;
+  }
+  const o = t().ob;
+  if (!app.drive.linked) {
+    app.onboard.driveStatus = 'failed';
+    render();
+    sayAloud(o.driveFailed, app.lang);
+    return;
+  }
+  const s = app.state;
+  if (s.entries.length || s.customers.length || s.items.length) {
+    app.onboard.restored = o.driveRestored(s.customers.length, s.items.length);
+    app.onboard.firstCustomerId = s.customers[0]?.id || null;
+    setOnboardStep(OB.REPLIES); // shows and says the restored line first
+  } else {
+    app.onboard.driveStatus = 'linked';
+    render();
+    sayAloud(o.driveLinked, app.lang);
   }
 }
 
@@ -362,7 +407,7 @@ function notSavedText(lang = app.lang) {
 function render() {
   document.documentElement.lang = app.lang;
   document.body.dataset.view = app.view;
-  document.body.classList.toggle('ob-with-dock', Boolean(app.view === 'onboard' && app.onboard && (app.onboard.step === 6 || app.onboard.voiceTry)));
+  document.body.classList.toggle('ob-with-dock', Boolean(app.view === 'onboard' && app.onboard && (app.onboard.step === OB.SALE || app.onboard.voiceTry)));
   renderHeader();
   renderView();
   renderSheet();
@@ -572,7 +617,9 @@ function homeView() {
     recount ? [`${u.recount} ${recount}`, 'stock', 'miss'] : null,
   ].filter(Boolean);
   const attentionHtml = attention.length ? `<div class="attention" role="list" aria-label="${esc(u.attention)}">${attention.map(([label, go, tone]) => `<button type="button" role="listitem" class="att ${tone}" data-go="${go}">${esc(label)}</button>`).join('')}</div>` : '';
-  return `${DEMO ? demoPanelHtml() : ''}<section class="hisaab">
+  const demoBar = recall(DEMO_SHOP) === '1'
+    ? `<div class="demo-bar"><p>${esc(u.ob.demoBar)}</p><button type="button" class="ob-big primary" data-action="ob-own">${esc(u.ob.ownShop)}</button></div>` : '';
+  return `${DEMO ? demoPanelHtml() : ''}${demoBar}<section class="hisaab">
       <button type="button" class="hisaab-main" data-go="today">
         <span class="label">${u.todaySales}</span>
         <b class="figure" data-count="sales" data-value="${day.sales}">${rupee(day.sales)}</b>
@@ -941,16 +988,18 @@ function renderView() {
   if (added.length) $('view').querySelector('.entry.fresh')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
 }
 
-// ---------- first-open onboarding (screens 0 to 6) ----------
+// ---------- first-open onboarding (screens 0 to 7) ----------
+
 
 function onboardSpokenText(step) {
   const o = t().ob;
-  if (step === 0) return `${o.step0Title} ${o.step0Body}`;
-  if (step === 1) return o.step1Speak;
-  if (step === 2) return `${o.step2Title}. ${o.step2Body}`;
-  if (step === 3) return o.step3Title;
-  if (step === 4) return `${o.step4Title}. ${o.step4Body}`;
-  if (step === 5) return `${o.step5Title} ${o.step5Body}`;
+  if (step === OB.START) return `${o.step0Title} ${o.step0Body}`;
+  if (step === OB.LANG) return o.step1Speak;
+  if (step === OB.SHOP) return `${o.step2Title}. ${o.step2Body}`;
+  if (step === OB.DRIVE) return `${o.driveTitle} ${o.driveBody}`;
+  if (step === OB.ITEMS) return o.step3Title;
+  if (step === OB.UDHAAR) return `${o.step4Title}. ${o.step4Body}`;
+  if (step === OB.REPLIES) return `${app.onboard?.restored ? `${app.onboard.restored} ` : ''}${o.step5Title} ${o.step5Body}`;
   const sample = firstSaleExample(app.state, app.lang, app.onboard?.firstCustomerId);
   return `${o.step6Title}. ${sample}`;
 }
@@ -964,6 +1013,8 @@ function speakOnboard() {
 
 function setOnboardStep(step) {
   if (!app.onboard) app.onboard = newOnboardState();
+  // No Google client ID in this copy: there is nothing to connect, so the Drive screen is passed by.
+  if (step === OB.DRIVE && !driveAvailable()) step = OB.ITEMS;
   Object.assign(app.onboard, { step, paused: false });
   remember(ONBOARD_STEP_KEY, JSON.stringify({ step, firstCustomerId: app.onboard.firstCustomerId }));
   app.view = 'onboard';
@@ -974,7 +1025,7 @@ function setOnboardStep(step) {
 
 function closeOnboard({ markDone = true, nextView = 'home' } = {}) {
   if (markDone) remember(ONBOARD_KEY, '1');
-  try { localStorage.removeItem(ONBOARD_STEP_KEY); } catch { /* nothing kept, nothing to clear */ }
+  forget(ONBOARD_STEP_KEY);
   stopSpeaking();
   app.onboard = null;
   app.view = nextView;
@@ -985,30 +1036,30 @@ function onboardView() {
   const ob = app.onboard || newOnboardState();
   const u = t();
   const o = u.ob;
-  const dots = Array.from({ length: 7 }, (_, i) =>
+  const dots = Array.from({ length: SETUP_LAST + 1 }, (_, i) =>
     `<span class="ob-dot${i === ob.step ? ' on' : i < ob.step ? ' done' : ''}"${i === ob.step ? ' aria-current="step"' : ''}></span>`).join('');
   const top = `<div class="ob-top">
-    <div class="ob-dots" role="status" aria-label="${ob.step + 1} / 7">${dots}</div>
+    <div class="ob-dots" role="status" aria-label="${ob.step + 1} / ${SETUP_LAST + 1}">${dots}</div>
     <div class="ob-top-actions">
       <button type="button" class="icon-btn ob-say" data-action="ob-speak" aria-label="${esc(o.listen)}" title="${esc(o.listen)}">${ICON.sound}</button>
       <button type="button" class="text-btn ob-skip" data-action="ob-skip">${esc(o.skip)}</button>
     </div></div>`;
 
   let body = '';
-  if (ob.step === 0) {
+  if (ob.step === OB.START) {
     body = `<h2>${esc(o.step0Title)}</h2><p class="ob-body">${esc(o.step0Body)}</p>
       <div class="ob-stack">
         <button type="button" class="ob-big primary" data-action="ob-own">${esc(o.ownShop)}</button>
         <button type="button" class="ob-big" data-action="ob-demo">${esc(o.seeDemo)}</button>
       </div>`;
-  } else if (ob.step === 1) {
+  } else if (ob.step === OB.LANG) {
     const picks = [['hi', 'हिं'], ['mr', 'मरा'], ['en', 'EN']];
     body = `<h2>${esc(o.step1Title)}</h2>
       <div class="ob-langs" role="radiogroup" aria-label="${esc(u.sLanguage)}">
         ${picks.map(([code, label]) => `<button type="button" class="ob-lang" role="radio" aria-checked="${app.lang === code}" data-action="ob-lang" data-ob-lang="${code}">${label}</button>`).join('')}
       </div>
       <div class="ob-foot"><button type="button" class="ob-big primary" data-action="ob-next">${esc(o.next)}</button></div>`;
-  } else if (ob.step === 2) {
+  } else if (ob.step === OB.SHOP) {
     body = `<form id="obShopForm" autocomplete="off">
       <h2>${esc(o.step2Title)}</h2><p class="ob-body">${esc(o.step2Body)}</p>
       <div class="set-card shop-card">
@@ -1018,7 +1069,17 @@ function onboardView() {
         <input id="obUpiId" name="upiId" inputmode="email" placeholder="shop@upi" value="${esc(recall('bolkhata.upiId') || '')}">
       </div>
       <div class="ob-foot"><button type="submit" class="ob-big primary">${esc(o.next)}</button></div></form>`;
-  } else if (ob.step === 3) {
+  } else if (ob.step === OB.DRIVE) {
+    // Keep the khata on Google Drive: safe if the phone is lost, and a khata already on Drive comes back.
+    const st = app.drive.linked ? 'linked' : ob.driveStatus;
+    const note = st === 'working' ? o.driveWorking : st === 'failed' ? o.driveFailed : st === 'linked' ? o.driveLinked : '';
+    body = `<h2>${esc(o.driveTitle)}</h2><p class="ob-body">${esc(o.driveBody)}</p>
+      ${note ? `<p class="ob-note${st === 'failed' ? ' bad' : ''}" role="status">${esc(note)}</p>` : ''}
+      <div class="ob-stack">
+        ${st === 'linked' ? '' : `<button type="button" class="ob-big primary" data-action="ob-drive"${st === 'working' ? ' disabled' : ''}>${esc(o.driveConnect)}</button>`}
+        <button type="button" class="ob-big${st === 'linked' ? ' primary' : ''}" data-action="ob-next">${esc(st === 'linked' ? o.next : o.driveLater)}</button>
+      </div>`;
+  } else if (ob.step === OB.ITEMS) {
     body = `<h2>${esc(o.step3Title)}</h2>
       <div class="ob-ways">
         <button type="button" class="ob-way" data-action="ob-way-excel"><b>📄 ${esc(o.wayExcel)}</b><small>${esc(o.wayExcelHint)}</small></button>
@@ -1028,7 +1089,7 @@ function onboardView() {
         <button type="button" class="ob-way" data-action="ob-next"><b>${esc(o.wayLater)}</b><small>${esc(o.wayLaterHint)}</small></button>
       </div>
       ${ob.voiceTry ? `<div class="ob-foot"><button type="button" class="ob-big primary" data-action="ob-next">${esc(o.next)}</button></div>` : ''}`;
-  } else if (ob.step === 4) {
+  } else if (ob.step === OB.UDHAAR) {
     const rows = ob.udhaarRows.map((r, i) => `<div class="ob-udhaar-row">
       <input type="text" data-ob-row="${i}" data-ob-field="name" placeholder="${esc(u.customerName)}" aria-label="${esc(u.customerName)}" value="${esc(r.name)}">
       <input type="number" inputmode="decimal" min="0" step="any" data-ob-row="${i}" data-ob-field="amount" placeholder="${esc(o.udhaarAmount)}" aria-label="${esc(o.udhaarAmount)}" value="${esc(r.amount)}">
@@ -1039,9 +1100,9 @@ function onboardView() {
       <div class="ob-udhaar-list">${rows}</div>
       <button type="button" class="set-btn ob-add-row" data-action="ob-udhaar-add">${esc(o.udhaarAddRow)}</button>
       <div class="ob-foot"><button type="submit" class="ob-big primary">${esc(o.next)}</button></div></form>`;
-  } else if (ob.step === 5) {
+  } else if (ob.step === OB.REPLIES) {
     const voiceOn = app.replyMode === 'voice' && !app.muted;
-    body = `<h2>${esc(o.step5Title)}</h2><p class="ob-body">${esc(o.step5Body)}</p>
+    body = `${ob.restored ? `<p class="ob-note" role="status">${esc(ob.restored)}</p>` : ''}<h2>${esc(o.step5Title)}</h2><p class="ob-body">${esc(o.step5Body)}</p>
       <div class="ob-stack" role="radiogroup" aria-label="${esc(u.replyHow)}">
         <button type="button" class="ob-big choice" role="radio" aria-checked="${voiceOn}" data-action="ob-reply" data-mode="voice">${esc(o.voiceOn)}</button>
         <button type="button" class="ob-big choice" role="radio" aria-checked="${!voiceOn}" data-action="ob-reply" data-mode="silent">${esc(o.voiceOff)}</button>
@@ -2157,25 +2218,33 @@ document.addEventListener('click', (event) => {
   else if (action === 'refund-cash') editCard((req) => { req.refund = 'cash'; });
   else if (action === 'remove-entry') removeEntry(el.dataset.entry);
   else if (action === 'tour') { app.view = 'home'; render(); startPhoneTour(); }
-  else if (action === 'setup-again') { stopListening(); app.pending = null; app.onboard = newOnboardState(); setOnboardStep(0); }
+  else if (action === 'setup-again') { stopListening(); app.pending = null; app.onboard = newOnboardState(); setOnboardStep(OB.START); }
   else if (action === 'import-pick') { $('excelFileInput')?.click(); }
   else if (action === 'import-template') { event.preventDefault(); downloadImportTemplate(); }
   else if (action === 'import-confirm') { confirmExcelImport(); }
   else if (action === 'import-cancel') { app.importPreview = null; renderView(); }
-  else if (action === 'ob-skip' || action === 'ob-finish') { closeOnboard(); }
+  else if (action === 'ob-skip' || action === 'ob-finish') {
+    if (isUntouchedSample(app.state)) remember(DEMO_SHOP, '1'); // skipped on the sample shop: it is the demo
+    closeOnboard();
+  }
   else if (action === 'ob-speak') { speakOnboard(); }
-  else if (action === 'ob-next') { setOnboardStep(Math.min((app.onboard?.step ?? 0) + 1, 6)); }
+  else if (action === 'ob-next') { setOnboardStep(Math.min((app.onboard?.step ?? 0) + 1, SETUP_LAST)); }
+  else if (action === 'ob-drive') { connectDriveInSetup(); }
   else if (action === 'ob-own') {
-    const hasOwnData = !isUntouchedSample(app.state) && (app.state.items.length || app.state.customers.length || app.state.entries.length);
+    // Leaving the demo shop clears only demo entries, so it needs no warning.
+    const inDemo = recall(DEMO_SHOP) === '1';
+    const hasOwnData = !inDemo && !isUntouchedSample(app.state) && (app.state.items.length || app.state.customers.length || app.state.entries.length);
     if (!hasOwnData || window.confirm(t().emptyConfirm)) {
-      if (hasOwnData && app.drive.linked) disconnectDrive();
+      if ((hasOwnData || inDemo) && app.drive.linked) disconnectDrive();
+      stopTour();
+      forget(DEMO_SHOP);
       app.state = L.emptyState();
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
-      setOnboardStep(1);
+      setOnboardStep(OB.LANG);
     }
   }
-  else if (action === 'ob-demo') { closeOnboard(); startPhoneTour(); }
+  else if (action === 'ob-demo') { remember(DEMO_SHOP, '1'); closeOnboard(); startPhoneTour(); }
   else if (action === 'ob-lang') {
     const code = el.dataset.obLang;
     if (LANGS.includes(code)) {
@@ -2276,6 +2345,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'paid-none') editCard((req) => { Object.assign(req, { paidMode: 'none', paid: 0 }); });
   else if (action === 'empty') {
     if (window.confirm(t().emptyConfirm)) {
+      forget(DEMO_SHOP);
       if (app.drive.linked) disconnectDrive(); // a fresh khata must not merge with the old one on Drive
       app.state = L.emptyState();
       persist();
@@ -2287,6 +2357,7 @@ document.addEventListener('click', (event) => {
     if (window.confirm(t().resetConfirm)) {
       if (app.drive.linked) disconnectDrive(); // a fresh khata must not merge with the old one on Drive
       app.state = buildSampleState(new Date());
+      remember(DEMO_SHOP, '1');
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
       render();
@@ -2386,7 +2457,20 @@ function phoneTour() {
     target: '#tabs', text: x.tabs,
   }];
 }
-const startPhoneTour = () => startTour(phoneTour(), { labels: (TOUR_TEXT[app.lang] || TOUR_TEXT.hi).labels });
+const startPhoneTour = () => startTour(phoneTour(), {
+  labels: (TOUR_TEXT[app.lang] || TOUR_TEXT.hi).labels,
+  onEnd: () => { if (recall(DEMO_SHOP) === '1') demoEnded(); },
+});
+
+// The demo tour closed on the demo shop: go Home, where the bar offers the shopkeeper's own shop, and say so.
+function demoEnded() {
+  app.view = 'home';
+  app.heard = '';
+  app.reply = t().ob.demoDone;
+  render();
+  $('view').scrollTop = 0;
+  sayAloud(app.reply, app.lang);
+}
 
 // Tap a ledger line to open it (what was said, change, remove); tap again to close.
 document.addEventListener('click', (event) => {
@@ -2511,7 +2595,7 @@ $('sheet').addEventListener('input', (event) => {
 function saveOnboardShop(form) {
   remember('bolkhata.shopName', form.elements.shopName.value.trim());
   remember('bolkhata.upiId', form.elements.upiId.value.trim());
-  setOnboardStep(3);
+  setOnboardStep(OB.DRIVE);
 }
 
 function saveOnboardUdhaar() {
@@ -2532,7 +2616,7 @@ function saveOnboardUdhaar() {
     persist();
   }
   if (app.onboard) app.onboard.udhaarRows = [{ name: '', amount: '' }];
-  setOnboardStep(5);
+  setOnboardStep(OB.REPLIES);
 }
 
 document.addEventListener('change', (event) => {

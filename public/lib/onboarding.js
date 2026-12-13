@@ -9,6 +9,8 @@ export const ONBOARD_KEY = 'bolkhata.onboarded';
 // The setup step reached so far, kept while setup is running, so a reload (or Android closing the
 // app while a file is picked) carries on from there instead of ending setup.
 export const ONBOARD_STEP_KEY = 'bolkhata.onboardStep';
+// The last setup screen (the first sale). Screens: start, language, shop, Drive, items, old udhaar, replies, sale.
+export const SETUP_LAST = 7;
 export const VOICE_STOCK_EXAMPLE = '50 kilo cheeni aayi, 40 rupaye kilo';
 
 // Reference snapshot for matching an untouched sample khata regardless of the day it was seeded.
@@ -71,7 +73,7 @@ export function hasSkipFlag(search = '') {
 export function readSetupProgress(raw) {
   try {
     const p = JSON.parse(raw || 'null');
-    if (!p || !Number.isInteger(p.step) || p.step < 0 || p.step > 6) return null;
+    if (!p || !Number.isInteger(p.step) || p.step < 0 || p.step > SETUP_LAST) return null;
     return { step: p.step, firstCustomerId: typeof p.firstCustomerId === 'string' ? p.firstCustomerId : null };
   } catch {
     return null;
