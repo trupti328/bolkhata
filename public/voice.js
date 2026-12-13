@@ -11,10 +11,47 @@ export const canListen = () => Boolean(Recognition) && window.isSecureContext;
 export const hasRecognition = () => Boolean(Recognition);
 export const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
 
+// ---------- listening on the phone only ----------
+// "Private" (the default): speech is turned into text ON the phone, and no audio leaves it.
+// Chrome and the Android app both use the on-device Web Speech API shape:
+//   SpeechRecognition.available({ langs, processLocally: true }) -> 'available' | 'downloadable' | 'downloading' | 'unavailable'
+//   SpeechRecognition.install({ langs, processLocally: true })   -> starts the language download
+//   recognition.processLocally = true                             -> recognise on the device only
+// (The Android app's native.js provides the same shape over Android's on-device recognizer.)
+const PRIVATE_KEY = 'bolkhata.privateListening';
+export const privateListening = () => { try { return localStorage.getItem(PRIVATE_KEY) !== '0'; } catch { return true; } };
+export function setPrivateListening(on) { try { localStorage.setItem(PRIVATE_KEY, on ? '1' : '0'); } catch { /* not kept */ } }
+export const localLocale = (lang) => LOCALE[lang] || 'hi-IN';
+
+// 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported' (no on-device API here)
+export async function speechStatus(lang) {
+  if (!Recognition || typeof Recognition.available !== 'function') return 'unsupported';
+  try {
+    return await Recognition.available({ langs: [localLocale(lang)], processLocally: true });
+  } catch {
+    return 'unavailable';
+  }
+}
+
+// Start downloading the language for on-device listening. True when the download started.
+export async function installSpeech(lang) {
+  if (!Recognition || typeof Recognition.install !== 'function') return false;
+  try {
+    return Boolean(await Recognition.install({ langs: [localLocale(lang)], processLocally: true }));
+  } catch {
+    return false;
+  }
+}
+
 // Listen for one sentence. Chrome stops by itself when the speaker pauses.
-// onResult receives up to three guesses, best first.
-export function listen(lang, { onInterim, onResult, onError, onEnd }) {
+// onResult receives up to three guesses, best first. local: recognise on the device only
+// (throws 'local-unsupported' where that cannot be promised).
+export function listen(lang, { onInterim, onResult, onError, onEnd }, { local = false } = {}) {
   const rec = new Recognition();
+  if (local) {
+    if (!('processLocally' in rec) && typeof Recognition.available !== 'function') throw new Error('local-unsupported');
+    rec.processLocally = true;
+  }
   rec.lang = LOCALE[lang] || 'hi-IN';
   rec.interimResults = true;
   rec.continuous = false;
