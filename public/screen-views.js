@@ -17,7 +17,7 @@ export const V = {
     kind: { sale: 'बिक्री', return: 'वापसी', payment: 'जमा', opening_balance: 'उधार जोड़ा', stock_in: 'माल आया', stock_adjust: 'गिनती', upi_in: 'UPI आया', bank_check: 'बैंक चेक', limit: 'उधार लिमिट', shortage: 'नहीं दिया' },
     cash: 'नकद ग्राहक', reversed: 'हटाई गई', dayTotal: 'दिन की बिक्री',
     people: { name: 'नाम', area: 'इलाका', phone: 'फ़ोन', balance: 'बाकी', last: 'आखिरी एंट्री', count: 'एंट्री', total: 'कुल उधार', pick: 'किसी ग्राहक को चुनिए, उनका पूरा हिसाब यहाँ दिखेगा', advance: 'जमा ज़्यादा', clear: 'कुछ बाकी नहीं' },
-    goods: { item: 'सामान', left: 'बचा', price: 'बेचने का दाम', buy: 'खरीद', margin: 'मुनाफ़ा', reorder: 'कम माना जाए', expiry: 'एक्सपायरी', low: 'कम', expired: 'खत्म' },
+    goods: { item: 'सामान', left: 'बचा', price: 'बेचने का दाम', buy: 'खरीद', margin: 'मुनाफ़ा', reorder: 'कम माना जाए', expiry: 'एक्सपायरी', low: 'कम', expired: 'खत्म', notCounted: 'गिना नहीं' },
   },
   mr: {
     nav: { today: 'आज', khata: 'पूर्ण खाते', customers: 'ग्राहक', stock: 'माल' },
@@ -29,7 +29,7 @@ export const V = {
     kind: { sale: 'विक्री', return: 'परत', payment: 'जमा', opening_balance: 'उधारी जोडली', stock_in: 'माल आला', stock_adjust: 'मोजणी', upi_in: 'UPI आले', bank_check: 'बँक तपासणी', limit: 'उधारी मर्यादा', shortage: 'दिले नाही' },
     cash: 'रोख ग्राहक', reversed: 'काढली', dayTotal: 'दिवसाची विक्री',
     people: { name: 'नाव', area: 'भाग', phone: 'फोन', balance: 'बाकी', last: 'शेवटची नोंद', count: 'नोंदी', total: 'एकूण उधारी', pick: 'एखादा ग्राहक निवडा, त्यांचा पूर्ण हिशोब इथे दिसेल', advance: 'जास्त जमा', clear: 'काही बाकी नाही' },
-    goods: { item: 'माल', left: 'उरलेला', price: 'विक्री किंमत', buy: 'खरेदी', margin: 'नफा', reorder: 'कमी मानावा', expiry: 'मुदत', low: 'कमी', expired: 'संपली' },
+    goods: { item: 'माल', left: 'उरलेला', price: 'विक्री किंमत', buy: 'खरेदी', margin: 'नफा', reorder: 'कमी मानावा', expiry: 'मुदत', low: 'कमी', expired: 'संपली', notCounted: 'मोजले नाही' },
   },
   en: {
     nav: { today: 'Today', khata: 'Full khata', customers: 'Customers', stock: 'Stock' },
@@ -41,7 +41,7 @@ export const V = {
     kind: { sale: 'Sale', return: 'Return', payment: 'Payment', opening_balance: 'Udhaar added', stock_in: 'Stock in', stock_adjust: 'Count', upi_in: 'UPI in', bank_check: 'Bank check', limit: 'Credit limit', shortage: 'Not given' },
     cash: 'Walk-in', reversed: 'Removed', dayTotal: 'Sales that day',
     people: { name: 'Name', area: 'Area', phone: 'Phone', balance: 'Owes', last: 'Last entry', count: 'Entries', total: 'Total udhaar', pick: 'Pick a customer to see their whole account here', advance: 'Paid ahead', clear: 'Owes nothing' },
-    goods: { item: 'Item', left: 'In stock', price: 'Selling price', buy: 'Bought at', margin: 'Margin', reorder: 'Low below', expiry: 'Expiry', low: 'Low', expired: 'Expired' },
+    goods: { item: 'Item', left: 'In stock', price: 'Selling price', buy: 'Bought at', margin: 'Margin', reorder: 'Low below', expiry: 'Expiry', low: 'Low', expired: 'Expired', notCounted: 'not counted' },
   },
 };
 
@@ -209,19 +209,21 @@ export function stockView(s, lang, f) {
   const g = u.goods;
   const levels = L.stockLevels(s);
   const q = (f.q || '').trim().toLowerCase();
+  const ratio = (it) => (levels.has(it.id) ? levels.get(it.id) / Math.max(it.reorderAt * L.Q, 1) : Infinity);
   const items = [...s.items]
     .filter((it) => !q || `${itemName(it, lang)} ${itemName(it, 'en')}`.toLowerCase().includes(q))
-    .sort((a, b) => levels.get(a.id) / Math.max(a.reorderAt * L.Q, 1) - levels.get(b.id) / Math.max(b.reorderAt * L.Q, 1));
+    .sort((a, b) => ratio(a) - ratio(b) || itemName(a, lang).localeCompare(itemName(b, lang)));
   const rows = items.map((it) => {
     const have = levels.get(it.id);
-    const low = have <= it.reorderAt * L.Q;
+    const counted = have != null;
+    const low = counted && have <= it.reorderAt * L.Q;
     const unit = UNIT_LABEL[it.unit]?.[lang] || it.unit;
     const last = L.lastPurchase(s, it.id);
-    const ex = have > 0 ? L.latestExpiry(s, it.id) : null;
+    const ex = counted && have > 0 ? L.latestExpiry(s, it.id) : null;
     const days = ex ? daysUntil(ex.expiry) : null;
     return `<tr class="${low ? 'low' : ''}">
       <td class="who">${esc(itemName(it, lang))}${low ? ` <span class="tag missing">${esc(g.low)}</span>` : ''}</td>
-      <td class="num ${low ? 'out' : ''}">${esc(qty(have, it.unit, lang))}</td>
+      <td class="num ${low ? 'out' : ''}">${counted ? esc(qty(have, it.unit, lang)) : `<span class="dash">${esc(g.notCounted)}</span>`}</td>
       <td class="num">${rupee(it.price)}/${esc(unit)}</td>
       <td class="num">${last ? `${rupee(last.perUnit)}/${esc(unit)}` : DASH}</td>
       <td class="num ${last && it.price - last.perUnit < 0 ? 'out' : 'in'}">${last ? rupee(it.price - last.perUnit) : DASH}</td>

@@ -6,7 +6,7 @@
 // a file, the "fetch" event below decides where the answer comes from.
 
 // Change this name when the list of files changes, so old copies are thrown away.
-const CACHE = 'bolkhata-v22';
+const CACHE = 'bolkhata-v23';
 
 // Every file the app needs to start. Paths are relative to this file, so the
 // same list works on localhost and on GitHub Pages (/bolkhata/).
@@ -27,6 +27,8 @@ const FILES = [
   './lib/catalog.js',
   './lib/dialog.js',
   './lib/format.js',
+  './lib/import.js',
+  './lib/onboarding.js',
   './lib/lang.js',
   './lib/ledger.js',
   './lib/parser.js',
@@ -58,10 +60,19 @@ const FILES = [
   './lib/ui-text.js',
 ];
 
-// 1. Install: save a copy of every file. If one is missing, nothing is saved.
+// Optional vendor libraries dropped in alongside public/ (cached when present so a missing
+// optional file does not abort offline caching for the rest of the app).
+const OPTIONAL_FILES = [
+  './vendor/xlsx.mini.min.js',
+];
+
+// 1. Install: save a copy of every required file, plus any optional vendor file that exists.
 self.addEventListener('install', (event) => {
   // cache: 'reload' fetches every file fresh from the server, not from the browser's own cache.
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+  event.waitUntil(caches.open(CACHE).then(async (cache) => {
+    await cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })));
+    await Promise.allSettled(OPTIONAL_FILES.map((f) => cache.add(new Request(f, { cache: 'reload' }))));
+  }));
   self.skipWaiting(); // start working without waiting for old tabs to close
 });
 
