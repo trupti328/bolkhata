@@ -44,8 +44,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Its default package list includes 'tools', which Google has removed, so the step fails.
+      # Only platform-tools here; Gradle downloads the SDK platform and build-tools it needs.
       - if: steps.key.outputs.ok == 'true'
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Build the APK
         if: steps.key.outputs.ok == 'true'
         env:
