@@ -20,19 +20,19 @@ const T = {
   hi: { title: 'बोलखाता', sales: 'आज की बिक्री', upiOk: 'UPI मिला', upiStuck: 'UPI अटका', totalUdhaar: 'कुल उधार',
     inTitle: 'आया', inSub: 'नकद, UPI और जमा', outTitle: 'बाकी', outSub: 'उधार और अटका UPI', debtors: 'सबसे ज़्यादा उधार', low: 'कम सामान',
     cash: 'नकद ग्राहक', paidCash: 'नकद', returned: 'वापसी', refundCash: 'पैसे लौटाए', refundUdhaar: 'उधार से घटा', payment: 'जमा', udhaar: 'उधार', added: 'उधार जोड़ा', upiIn: 'UPI आया', whose: 'किसका?',
-    drive: (t) => `लाइव, Google Drive से (${t})`, tour: 'डेमो देखें', local: 'लाइव दुकान स्क्रीन', connect: 'Google Drive से जोड़ें',
+    drive: (t) => `लाइव, Google Drive से (${t})`, tour: 'डेमो देखें', talkApp: '🎤 बोलकर लिखें', local: 'लाइव दुकान स्क्रीन', connect: 'Google Drive से जोड़ें',
     emptyIn: 'आज अभी कुछ नहीं आया', emptyOut: 'आज कुछ बाकी नहीं', none: 'कोई नहीं',
     empty: 'अभी कोई एंट्री नहीं। फ़ोन पर बोलिए, यहाँ लिख जाएगा।', st: { confirmed: 'UPI ✔', double: 'UPI ✔✔', waiting: 'UPI ⏳', missing: 'UPI ✖ नहीं आया' } },
   mr: { title: 'बोलखाता', sales: 'आजची विक्री', upiOk: 'UPI मिळाले', upiStuck: 'UPI अडकले', totalUdhaar: 'एकूण उधारी',
     inTitle: 'आले', inSub: 'रोख, UPI आणि जमा', outTitle: 'बाकी', outSub: 'उधारी आणि अडकलेले UPI', debtors: 'सर्वात जास्त उधारी', low: 'कमी माल',
     cash: 'रोख ग्राहक', paidCash: 'रोख', returned: 'परत', refundCash: 'पैसे परत दिले', refundUdhaar: 'उधारीतून कमी', payment: 'जमा', udhaar: 'उधारी', added: 'उधारी जोडली', upiIn: 'UPI आले', whose: 'कोणाचे?',
-    drive: (t) => `लाइव्ह, Google Drive वरून (${t})`, tour: 'डेमो पाहा', local: 'लाइव्ह दुकान स्क्रीन', connect: 'Google Drive ला जोडा',
+    drive: (t) => `लाइव्ह, Google Drive वरून (${t})`, tour: 'डेमो पाहा', talkApp: '🎤 बोलून लिहा', local: 'लाइव्ह दुकान स्क्रीन', connect: 'Google Drive ला जोडा',
     emptyIn: 'आज अजून काही आले नाही', emptyOut: 'आज काही बाकी नाही', none: 'कोणी नाही',
     empty: 'अजून नोंद नाही. फोनवर बोला, इथे लिहिले जाईल.', st: { confirmed: 'UPI ✔', double: 'UPI ✔✔', waiting: 'UPI ⏳', missing: 'UPI ✖ आला नाही' } },
   en: { title: 'BolKhata', sales: "Today's sales", upiOk: 'UPI received', upiStuck: 'UPI pending', totalUdhaar: 'Total udhaar',
     inTitle: 'Came in', inSub: 'Cash, UPI and payments', outTitle: 'Still out', outSub: 'Udhaar and UPI not yet seen', debtors: 'Biggest udhaar', low: 'Low stock',
     cash: 'Walk-in', paidCash: 'Cash', returned: 'Return', refundCash: 'Money back', refundUdhaar: 'Off udhaar', payment: 'Payment', udhaar: 'Udhaar', added: 'Udhaar added', upiIn: 'UPI in', whose: 'Whose?',
-    drive: (t) => `Live from Google Drive (${t})`, tour: 'See the demo', local: 'Live shop screen', connect: 'Connect Google Drive',
+    drive: (t) => `Live from Google Drive (${t})`, tour: 'See the demo', talkApp: '🎤 Speak an entry', local: 'Live shop screen', connect: 'Connect Google Drive',
     emptyIn: 'Nothing came in yet today', emptyOut: 'Nothing pending today', none: 'Nobody',
     empty: 'No entries yet. Speak on the phone; it is written here.', st: { confirmed: 'UPI ✔', double: 'UPI ✔✔', waiting: 'UPI ⏳', missing: 'UPI ✖ not received' } },
 };
@@ -137,6 +137,7 @@ function draw() {
   const live = view.source === 'drive' && view.at && !view.error;
   $('source').className = `source${view.error ? ' error' : ' live'}`;
   $('tourBtn').textContent = u.tour;
+  $('talkApp').textContent = u.talkApp;
   $('source').textContent = view.error || (live ? u.drive(timeOf(view.at.toISOString(), view.lang)) : u.local);
   const v = V[view.lang];
   const icons = {

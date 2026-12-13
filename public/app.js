@@ -997,6 +997,8 @@ async function announceArrival(arrival, { now = new Date() } = {}) {
   app.state = out.state;
   persist();
   app.reply = out.matched ? R.paymentArrived(nameFor(out.matched.customerId, lang), money(out.matched.amount)) : R.paymentNoSale(money(arrival.amount), arrival.payer);
+  // The shop is not looking at the app: tell them on the phone's notification shade.
+  if (document.hidden) notify(NOTE.upi, t().noteUpiTitle, app.reply).catch(() => {});
   render();
   await sayAloud(app.reply, lang);
 }
@@ -1382,7 +1384,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'cancel') onCancel();
   else if (action === 'reload') runUpdate();
   else if (action === 'check-update') { app.updateCheck = 'checking'; renderView(); checkForUpdate({ asked: true }); }
-  else if (action === 'notes') setNotes(!notesOn()).then(() => { eveningNote(); renderView(); });
+  else if (action === 'notes') setNotes(!notesOn()).then((on) => { if (on) notify(NOTE.test, t().noteOnTitle, t().noteOnBody).catch(() => {}); eveningNote(); renderView(); });
   else if (action === 'to-udhaar') putOnUdhaar(el.dataset.entry);
   else if (action === 'drive-connect') connectDrive();
   else if (action === 'drive-sync') syncNow({ interactive: true });
