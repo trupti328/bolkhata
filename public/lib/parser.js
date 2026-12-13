@@ -6,7 +6,10 @@
 //   { intent, lang, customer, lines, paidMode, paid, amount, cost, correction, missing }
 //   intent:   sale | payment | stock_in | ask_balance | ask_today | ask_day_summary |
 //             ask_low_stock | ask_reorder | ask_top_item | ask_top_debtor | ask_debtors | ask_price | ask_stock |
-//             correct_last | unknown
+//             correct_last | remind | set_limit | show_khata | ask_udhaar_age | ask_udhaar_given | not_given |
+//             ask_profit | note_given | unknown
+//             (ask_top_item, ask_udhaar_given and ask_profit carry period: today | yesterday | week | month;
+//              any result may carry tendered: the note handed over, in paise)
 //   customer: null | { status: 'matched', id } | { status: 'ambiguous', ids, spoken }
 //             | { status: 'new', name }
 //   lines:    [{ itemId, spoken, q, amount }]   q in thousandths of the item's unit
@@ -130,6 +133,7 @@ const WHEN_LATER = keySet(['kal', 'udya', 'udyaa', 'parso', 'tomorrow']);
 const WILL_PAY = keySet(['deto', 'deta', 'degi', 'dega', 'denge', 'dein', 'deil', 'detil', 'dyayche', 'pay']);
 const YESTERDAY = keySet(['kal', 'yesterday', 'kaal']);
 const WEEK = keySet(['hafte', 'hafta', 'week', 'aathavda', 'aathavdyat', 'saptah']);
+const MONTH = keySet(['mahine', 'mahina', 'mahinyat', 'mahinya', 'month', 'mahinebhar']);
 const PROFIT = keySet(['profit', 'munafa', 'munaafa', 'fayda', 'faayda', 'nafa', 'kamai']);
 const RETURN = keySet(['wapas', 'vapas', 'waapas', 'vaapas', 'wapis', 'vapis', 'return', 'returned', 'returns', 'lautaya', 'lautai', 'lautaye', 'parat', 'parta', 'रिटर्न']);
 const DISCOUNT = keySet(['discount', 'chhoot', 'chhut', 'chut', 'choot', 'concession', 'डिस्काउंट', 'soot', 'suut', 'sut', 'सूट']);
@@ -210,6 +214,27 @@ const LOW = keySet(['khatam', 'khatm', 'kam', 'kami', 'sampla', 'sanpla', 'sampa
 const REORDER = keySet(['mangwana', 'mangana', 'mangvana', 'mangwane', 'mangvayche', 'magvayche', 'aanayche', 'order', 'kharidna', 'lana', 'reorder', 'restock', 'buy']);
 const TOP = keySet(['sabse', 'sabase', 'zyada', 'jyada', 'jada', 'jast', 'saglyat', 'most', 'best', 'highest', 'maximum', 'top']);
 const WHO = keySet(['kiska', 'kiske', 'kiski', 'kis', 'kaun', 'kon', 'konache', 'kunache', 'kunacha', 'konakonache', 'kunakunache', 'who', 'whose']);
+// "Ramesh ko reminder bhejo", "Suresh ko yaad dilao", "सुनीता ला आठवण करा": a nudge to pay, never udhaar.
+const REMIND = keySet(['reminder', 'reminders', 'remind', 'reminded', 'reminding', 'rimaindar', 'smaran', 'smaranpatra', 'whatsapp']);
+const YAAD = keySet(['yaad', 'yad', 'athvan', 'athavan', 'aathvan', 'aathavan', 'athvana', 'athavna']);
+const REMIND_VERB = keySet(['dilao', 'dila', 'dilana', 'dilaiye', 'dilado', 'dilwao', 'dilvao', 'dilaye', 'karao', 'karwao', 'kara', 'karun', 'karna', 'kar', 'karo', 'de', 'dya', 'dyaa', 'dyayche', 'do', 'bhejo', 'bhej', 'bhejna', 'pathva', 'send']);
+// "Ramesh ki limit 500 rakho": a credit limit.
+const LIMIT = keySet(['limit', 'limits', 'seema', 'sima', 'maryada', 'maryaada', 'lamit']);
+// "Sunita ka khata dikhao": open a customer's khata.
+const DISPLAY = keySet(['dikhao', 'dikha', 'dikhaiye', 'dikhana', 'dikhaye', 'dikhado', 'dakhva', 'dakhav', 'dakhava', 'dakhvaa', 'dakhavaa', 'show', 'open', 'kholo', 'khol', 'dekho', 'dekhna']);
+const KHATA_WORD = keySet(['khata', 'khate', 'khaate', 'hisaab', 'hisab', 'hishob', 'ledger', 'account', 'statement', 'history']);
+// "Suresh ka udhaar kab se baaki hai", "since when does Suresh owe", "how long has Suresh owed".
+const SINCE = keySet(['kab', 'kabse', 'kadhi', 'kadhipasun', 'kadipasun', 'since', 'kabtak']);
+const OWED = keySet(['owed']);
+const DAYS = keySet(['din', 'dino', 'divas', 'diwas', 'days', 'day', 'dinon', 'dinache']);
+// "diya" for udhaar GIVEN ("kal kitna udhaar diya"), and for goods not given.
+const GIVEN = keySet(['di', 'diya', 'diye', 'dia', 'die', 'dili', 'dila', 'dile', 'give', 'gave', 'given', 'giving', 'sold', 'sell']);
+// "Ramesh ne cheeni maangi par khatam thi": asked for something that had run out.
+const ASKED = keySet(['maangi', 'maanga', 'maangta', 'maangna', 'maangte', 'maangti', 'maangne', 'mangi', 'manga', 'mangta', 'mangna', 'maag', 'maagi', 'maagta', 'magitli', 'magitla', 'magitle', 'magitlya', 'mhanale',
+  'chahiye', 'chahie', 'chahta', 'chahti', 'chahte', 'chaiye', 'pahije', 'pahijet', 'hava', 'hawa', 'asked', 'wanted', 'wants', 'wanting', 'needed', 'needs', 'requested']);
+const OUT = keySet(['khatam', 'khatm', 'khtam', 'khatma', 'sampla', 'sampli', 'sanpla', 'sanpli', 'out', 'finished', 'unavailable', 'nostock', 'ended', 'sampale']);
+// Money amounts said for a note: "500 ka note", "a 500 rupee note", "५०० का नोट" (नोट is read as "not").
+const NOTE = keySet(['note', 'notes', 'nota', 'noten']);
 const CORRECTION = keySet(['pichla', 'pichhla', 'pichli', 'pichhli', 'pichle', 'pichhle', 'last', 'aakhri', 'akhri', 'magcha', 'maghcha',
   'magchi', 'maghchi', 'magche', 'maghche', 'galat', 'galti', 'chuk', 'chukla', 'chukli', 'chukle', 'chukicha', 'chukichi', 'wrong', 'cancel', 'hatao', 'hata', 'radd', 'mitao', 'undo']);
 const YES = keySet(['haan', 'han', 'haa', 'ha', 'hanji', 'haanji', 'ji', 'jee', 'theek', 'thik', 'sahi', 'ho', 'hoy', 'hoi', 'barobar',
@@ -271,6 +296,9 @@ const EN_COMMON = keySet(['a', 'an', 'the', 'it', 'its', 'this', 'that', 'these'
   'with', 'without', 'into', 'onto', 'from', 'about', 'please', 'put', 'make', 'made', 'take', 'keep', 'kept', 'write', 'wrote', 'mark',
   'note', 'enter', 'raise', 'increase', 'reduce', 'lower', 'change', 'update', 'set', 'give', 'gave', 'bring', 'brought']);
 
+// Words of the newer questions and notes, never a near-miss of an item ("maangi" is not maggi).
+const NOT_GOODS = new Set([...ASKED, ...OUT, ...REMIND, ...YAAD, ...LIMIT, ...DISPLAY, ...SINCE, ...NOTE, ...DAYS]);
+
 // Ruled out: "udhaar nahi, cash", "cheeni nahi, chawal", "not on credit", "no sugar today".
 // Hindi and Marathi say "no" after the word; English says "not" before it (past "on", "by",
 // "a"). English "no" before a word rules out goods only: "no, cash" answers a read-back.
@@ -282,6 +310,27 @@ function ruledOut(tokens, i, { goods = false } = {}) {
   if (b >= 0 && NOT_GAP.has(tokens[b].key)) b -= 1;
   const k = tokens[b]?.key;
   return k === 'not' || k === 'never' || (goods && k === 'no');
+}
+
+// "500 ka note diya", "a 500 rupee note", "५०० का नोट": the customer handed over a note.
+// The word after a number (past a money word and a connector) is "note"; the Devanagari नोट is read
+// as "not", which counts only after a connector ("ka not") so English "not" never does.
+function noteWordAt(tokens, end, tags) {
+  let k = tags[end]?.type === 'money' ? end + 1 : end;
+  const joined = CONNECT.has(tokens[k]?.key);
+  if (joined) k += 1;
+  const key = tokens[k]?.key;
+  return key && (NOTE.has(key) || (key === 'not' && joined)) ? k : -1;
+}
+
+function readNote(tokens, tags) {
+  for (let i = 0; i < tokens.length; i += 1) {
+    const span = tags[i]?.type === 'num' && tags[i].span.start === i ? tags[i].span : null;
+    if (!span) continue;
+    const at = noteWordAt(tokens, span.end, tags);
+    if (at >= 0 && span.value > 0) return { paise: Math.round(span.value * 100), span, at };
+  }
+  return null;
 }
 
 // ---------- lexicon built from the shop's own items and customers ----------
@@ -428,7 +477,7 @@ function tag(tokens, lex) {
       const slice = tokens.slice(i, i + p.keys.length);
       if (slice.length < p.keys.length || slice.some((_, j) => tags[i + j])) continue;
       // A customer's name only matches an item exactly: "Anil" is never "aayil" (oil).
-      const fuzzyOk = (key, word) => key === word || (p.fuzzy && !lex.names.has(key) && !ENGLISH.has(key) && !EN_COMMON.has(key) && !SOLD.has(key) && !PAID.has(key) && !STOCK_IN.has(key) && !NOT_CAME.has(key) && close(key, word));
+      const fuzzyOk = (key, word) => key === word || (p.fuzzy && !lex.names.has(key) && !ENGLISH.has(key) && !EN_COMMON.has(key) && !SOLD.has(key) && !PAID.has(key) && !STOCK_IN.has(key) && !NOT_CAME.has(key) && !NOT_GOODS.has(key) && close(key, word));
       const ok = (p.keys.length === 1 ? fuzzyOk(slice[0].key, p.keys[0]) : slice.every((t, j) => t.key === p.keys[j]))
         && (!p.oblique || OBLIQUE_NEXT.has(tokens[i + p.keys.length]?.key));
       if (ok) {
@@ -496,7 +545,8 @@ function tag(tokens, lex) {
     const paidSoon = notDo && !next && !verbDo && PAID.has(tokens[span.end + 1]?.key) && !PAY_BEFORE.has(tokens[span.end + 1]?.key);
     // A small count and a word nobody knows ("ek Dairy Milk"): kept, so the word can be asked about.
     const unknownWord = !next && !verbDo && span.value <= 20 && nextKey && !isVocabulary(tokens[span.end], null) && /^[\p{L}\p{M}]{3,}$/u.test(tokens[span.end].raw);
-    const keep = ['unit', 'item', 'money'].includes(next?.type) || brand || unknownWord || paidBefore || halfA || afterPrice || handedBack || billSaid || paidSoon || (!verbDo && (PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item'));
+    const noteNext = noteWordAt(tokens, span.end, tags) >= 0;
+    const keep = ['unit', 'item', 'money'].includes(next?.type) || brand || noteNext || unknownWord || paidBefore || halfA || afterPrice || handedBack || billSaid || paidSoon || (!verbDo && (PAID.has(nextKey) || UDHAAR.has(nextKey) || prev?.type === 'item'));
     if (!keep) tags[span.start] = null;
   }
   return tags;
@@ -853,14 +903,14 @@ function payWordBefore(tokens, tags, start) {
 // "पाँच सौ दिए, चार सौ दस वापस किए". An amount said with a return word (after the amount in
 // Hindi and Marathi, before it in English) is money given back, not goods returned, when
 // another amount in the sentence was paid. "do kilo cheeni wapas" (a quantity) is still goods.
-function findChange(tokens, tags, money) {
+function findChange(tokens, tags, money, note = null) {
   const isReturn = (i) => isReturnWord(tokens, i);
   for (const m of money) {
-    if (['unit', 'item'].includes(tags[m.span.end]?.type)) continue;
+    if (['unit', 'item'].includes(tags[m.span.end]?.type) || (note && m.span === note.span)) continue;
     const after = tags[m.span.end]?.type === 'money' ? m.span.end + 1 : m.span.end;
     let before = m.span.start - 1;
     if (before >= 0 && /^[a-z]+$/i.test(tokens[before].raw) && OBJECT.has(tokens[before].key)) before -= 1; // "returned him 20"
-    if ((isReturn(after) || isReturn(before)) && money.some((x) => x !== m && x.role === 'paid')) return m;
+    if ((isReturn(after) || isReturn(before)) && (note || money.some((x) => x !== m && x.role === 'paid'))) return m;
   }
   return null;
 }
@@ -980,10 +1030,73 @@ export function parseUtterance(text, state) {
   const anyMoney = readMoney(tokens, tags, new Set());
 
   // 0. Things the app understands but does not save by voice: say so, never save a guess.
-  const change = findChange(tokens, tags, anyMoney);
+  const note = readNote(tokens, tags);
+  if (note) result.tendered = note.paise;
+  const change = findChange(tokens, tags, anyMoney, note);
   const disc = readDiscount(tokens, tags);
   if (disc?.paise > 0) result.discount = disc.paise;
-  if (has(RETURN) && !change) {
+  // 0a. What a shopkeeper says besides sales and payments. None of these writes money.
+  // Names a customer for the sentence: a known one, a new one, or "who?" is asked later.
+  const namedIntent = (intent) => {
+    result.intent = intent;
+    if (!result.customer) {
+      const name = findNewName(text, tokens, tags);
+      if (name) result.customer = asNewCustomer(name);
+      else result.missing.push('customer');
+    }
+    if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
+    return result;
+  };
+  const periodWord = has(MONTH) ? 'month' : has(WEEK) ? 'week' : has(YESTERDAY) ? 'yesterday' : 'today';
+  // Reminder: "Ramesh ko reminder bhejo", "Suresh ko yaad dilao". Said with an amount too
+  // ("Suresh ko yaad dilao, 800 baaki hai"): it is still only a nudge, never udhaar.
+  if ((has(REMIND) || (has(YAAD) && has(REMIND_VERB))) && !hasItems) return namedIntent('remind');
+  // Credit limit: "Ramesh ki limit 500 rakho", "limit 500 kar do Ramesh ki".
+  if (has(LIMIT) && !hasItems) {
+    namedIntent('set_limit');
+    const said = anyMoney.find((m) => m.paise > 0);
+    result.amount = said ? said.paise : null;
+    if (result.amount === null) result.missing.push('amount');
+    return result;
+  }
+  // Open a khata: "Sunita ka khata dikhao", "Sunitacha khata dakhva".
+  if (result.customer && result.customer.status !== 'new' && has(DISPLAY) && has(KHATA_WORD) && !hasItems && !anyMoney.length && !has(PAID)) return namedIntent('show_khata');
+  // How long a customer has owed: "Suresh ka udhaar kab se baaki hai", "how long has Suresh owed".
+  const asksSince = has(SINCE) || (has(QUESTION) && has(DAYS)) || keys.has('long');
+  if (result.customer && asksSince && (has(UDHAAR) || has(BALANCE) || has(OWED)) && !hasItems && !anyMoney.length) return namedIntent('ask_udhaar_age');
+  // Asked for something that had run out, or it was not given: "Ramesh ne cheeni maangi par khatam thi",
+  // "Ramesh ko cheeni nahi di". Nothing is sold and no money moves; the shortage is noted.
+  const goodsTags = [...new Set(tags.filter((t) => t?.type === 'item'))];
+  if (goodsTags.length && !has(PAISE)) {
+    // "didn't": the apostrophe splits it into "didn t".
+    const negAt = (i) => NEG_AFTER.has(tokens[i].key) || tokens[i].key === 'not' || tokens[i].key === 'never' || (tokens[i].key === 't' && /^(didn|couldn|wasn|can|won|don|weren)$/.test(tokens[i - 1]?.raw || ''));
+    const outOfStock = has(OUT) || tokens.some((t, i) => negAt(i) && (PAST.has(tokens[i + 1]?.key) || COPULA.has(tokens[i + 1]?.key)))
+      || tokens.some((t, i) => negAt(i) && tokens[i + 1]?.key === 'have');
+    const asked = has(ASKED) && outOfStock;
+    // "udhaar nahi diya", "cash nahi diya" say how it was paid, not what was left unsold.
+    const money = (k) => UDHAAR.has(k) || CASH.has(k) || UPI.has(k) || CARD.has(k) || MONEY.has(k);
+    // ... and the goods sit right next to it: "cheeni nahi di", "cheeni di nahi", "did not give Ramesh sugar".
+    // ("kuch nahi diya" after a sale is nothing paid, not goods held back.)
+    const goodsAt = (j) => tags[j]?.type === 'item';
+    const refused = tokens.some((t, i) => negAt(i) && (GIVEN.has(tokens[i + 1]?.key) || GIVEN.has(tokens[i - 1]?.key))
+      && !money(tokens[i - 1]?.key) && !money(tokens[i + 2]?.key)
+      && (goodsAt(i - 1) || (GIVEN.has(tokens[i - 1]?.key) && goodsAt(i - 2)) || (GIVEN.has(tokens[i + 1]?.key) && [2, 3, 4].some((n) => goodsAt(i + n)))));
+    if (asked || refused) {
+      result.lines = goodsTags.map((g) => ({ itemId: g.itemId, spoken: '', q: null, amount: null }));
+      return namedIntent('not_given');
+    }
+  }
+  // "Kal kitna udhaar diya?", "how much udhaar did I give this week": new udhaar given in a period.
+  if (!result.customer && !hasItems && has(CREDIT) && has(GIVEN) && has(QUESTION) && !has(WHO) && !has(PEOPLE) && !has(EVERYONE) && !has(NAMES) && !anyMoney.length) {
+    return { ...result, intent: 'ask_udhaar_given', period: periodWord };
+  }
+  // "100 ka note diya" with no goods: it belongs to the sale card that is open, if any.
+  if (note && !hasItems && !tags.some((t) => t?.type === 'unit') && !tags.some((t) => t?.type === 'num' && t.span !== note.span)) {
+    return { ...result, intent: 'note_given', tendered: note.paise };
+  }
+
+  // ("500 ka note diya, baaki wapas kiya": the change handed back, never goods returned.)
+  if (has(RETURN) && !change && !note) {
     // "Sunita ne 1 kilo chawal wapas kiya", "ek tel wapas aaya, paise wapas diye": goods come back.
     const used = new Set();
     const lines = readLines(tokens, tags, state, used, { allowByAmount: false });
@@ -1040,18 +1153,19 @@ export function parseUtterance(text, state) {
   if (owes && !result.customer && !hasItems && (has(WHO) || has(PEOPLE) || has(EVERYONE) || has(NAMES) || has(GRAND_TOTAL))) {
     return { ...result, intent: 'ask_debtors' };
   }
-  // "aaj ka profit kitna": the app knows sales, not profit (purchase costs are often missing).
-  if (has(PROFIT) && (has(QUESTION) || has(TODAY) || has(SHOW)) && !hasItems && !result.customer) return { ...result, intent: 'unsupported', reason: 'profit' };
+  // "aaj ka profit kitna": answered for the sold items that have a purchase price (and says how many do not).
+  if (has(PROFIT) && (has(QUESTION) || has(TODAY) || has(SHOW)) && !hasItems && !result.customer) return { ...result, intent: 'ask_profit', period: periodWord };
   // "kal kitna becha", "is hafte ki bikri": yesterday's or the last 7 days' sales.
   // Also "kal ka total bata do".
   const periodTotal = has(TOTAL) && (has(SHOW) || has(QUESTION));
-  if (!result.customer && !hasItems && (has(SOLD) || has(SUMMARY) || periodTotal) && (has(YESTERDAY) || has(WEEK)) && !anyMoney.length) {
-    return { ...result, intent: 'ask_period', period: has(WEEK) ? 'week' : 'yesterday' };
+  if (!result.customer && !hasItems && (has(SOLD) || has(SUMMARY) || periodTotal) && (has(YESTERDAY) || has(WEEK) || has(MONTH)) && !has(TOP) && !anyMoney.length) {
+    return { ...result, intent: 'ask_period', period: has(MONTH) ? 'month' : has(WEEK) ? 'week' : 'yesterday' };
   }
   // "aaj ka total batao", "today's total": the day's summary, like "aaj ka hisaab".
   const totalAsked = has(TOTAL) && (has(SHOW) || has(QUESTION)) && !hasItems && !anyMoney.length;
   if (has(TODAY) && (has(SUMMARY) || totalAsked) && !result.customer) return { ...result, intent: 'ask_day_summary' };
-  if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item' };
+  // "is mahine sabse zyada kya bika": the best sellers of that period (today when none is said).
+  if (has(TOP) && has(SOLD)) return { ...result, intent: 'ask_top_item', period: periodWord };
   // "Today I sold five eggs and a bread for cash" records a sale: items with a count and no question.
   const recordsSale = hasItems && tags.some((t) => t?.type === 'num') && !has(QUESTION);
   if (has(TODAY) && !result.customer && !recordsSale && (has(SOLD) || (has(QUESTION) && !has(BALANCE)))) return { ...result, intent: 'ask_today' };
@@ -1157,6 +1271,7 @@ export function parseUtterance(text, state) {
   // 4. A sale (items mentioned) or a quantity with no item ("ek kilo").
   // Change given back is never a quantity, a price or money paid.
   const consumed = new Set(change ? [change.span] : []);
+  if (note) consumed.add(note.span);
   if (disc?.span) consumed.add(disc.span);
   // "kam kar do", "chhoot de do": this "do" is the verb (give), not the number two.
   tokens.forEach((t, i) => { if (t.key === 'do' && ['kar', 'de', 'likh'].includes(tokens[i - 1]?.key) && tags[i]?.type === 'num') consumed.add(tags[i].span); });
@@ -1210,6 +1325,8 @@ export function parseUtterance(text, state) {
     // the udhaar; the rest of the bill was paid. An amount said as paid wins over it.
     const owedMoney = left.find((m) => m.role === 'owed');
     const paidSaid = left.find((m) => m.role === 'paid');
+    // "baaki wapas kiya" after a note is the change given back, not "the rest on udhaar".
+    const udhaarLive = tokens.some((t, i) => UDHAAR.has(t.key) && !ruledOut(tokens, i) && !(note && (isReturnWord(tokens, i + 1) || isReturnWord(tokens, i - 1))));
     // "50 PhonePe se aur 40 cash", "50 UPI baaki cash": one sale paid two ways. Each amount belongs
     // to the UPI or cash word right next to it ("cash 40" and "40 cash" both work).
     const markers = tokens.map((t, i) => (UPI.has(t.key) ? { i, m: 'upi' } : CASH.has(t.key) ? { i, m: 'cash' } : null)).filter(Boolean);
@@ -1261,11 +1378,15 @@ export function parseUtterance(text, state) {
       const paid = Math.max(paidMoney.paise - (change ? change.paise : 0), 0);
       result.paidMode = paid ? 'amount' : 'none';
       result.paid = paid;
-    } else if (live(LATER) || live(UDHAAR) || (keys.has('kuch') && has(NEG) && has(PAID)) || (has(WHEN_LATER) && has(WILL_PAY))) {
+    } else if (live(LATER) || udhaarLive || (keys.has('kuch') && has(NEG) && has(PAID)) || (has(WHEN_LATER) && has(WILL_PAY))) {
       result.paidMode = 'none';
       result.paid = 0;
     } else if (live(CASH) || live(UPI) || live(CARD) || (has(PAISE) && has(PAID)) || (has(ALL) && has(PAID))) {
       result.paidMode = 'all';
+    } else if (note) {
+      result.paidMode = 'tendered'; // the note paid for it; what the bill is decides paid in full or part
+    } else if (!result.customer && live(SOLD)) {
+      result.paidMode = 'all'; // "2 kilo cheeni becha": a sale told as done at the counter, with no name, is cash
     }
     if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
     if (lines.some((l) => l.itemId === null)) result.missing.push('item');

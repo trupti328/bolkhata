@@ -11,7 +11,11 @@
 //     { ask: true }          the engine asks or refuses politely, and saves nothing
 //     { answer: intent }     a question answered from the books, nothing saved
 //     { unsupported: reason }  said out loud ("profit", a return with no goods...), nothing saved
-//   save may also check discount, upiPaid (rupees), refund and type (return)
+//   save may also check discount, upiPaid, tendered, change (rupees), refund, via and type (return, limit, shortage)
+//   Any entry may also carry `out`, checked against what the engine gave back on the last turn before the "haan":
+//     { say, action, customer, balance, days }   say = the exact words; action = the app action
+//     (or null for none); customer = the person the action is about; balance (rupees) and days = the
+//     reminder facts. `setup: { zero: [item keys] }` counts those items at 0 on the shelf first.
 //
 // Invariants for every sentence: never throws, never saves a 0 / NaN / infinite amount,
 // never saves money that differs from what is expected; ask, answer and unsupported
@@ -22,18 +26,28 @@ import { readFileSync } from 'node:fs';
 import { respond } from '../public/lib/dialog.js';
 import { parseUtterance } from '../public/lib/parser.js';
 import { buildSampleState } from '../public/lib/seed.js';
-import { balanceOf, stockLevels, Q } from '../public/lib/ledger.js';
+import { balanceOf, stockLevels, quoteStockCount, record, Q } from '../public/lib/ledger.js';
 
 const NOW = new Date(2026, 11, 13, 15, 0, 0);
 const corpus = JSON.parse(readFileSync(new URL('./corpus/sentences.json', import.meta.url), 'utf8'));
 const DEVANAGARI = /[ऀ-ॿ]/;
 const YES = { hi: 'haan', mr: 'हो', en: 'yes' };
 
+function startingShop(entry) {
+  let s = buildSampleState(NOW);
+  for (const key of entry.setup?.zero || []) {
+    const itemId = s.items.find((i) => i.key === key).id;
+    s = record(s, quoteStockCount(s, { itemId, counted: 0 }), { now: new Date(NOW.getTime() - 3_600_000) }).state;
+  }
+  return s;
+}
+
 function run(entry) {
-  const before = buildSampleState(NOW);
+  const before = startingShop(entry);
   let state = before;
   let pending = null;
   const said = [];
+  const outs = [];
   const first = parseUtterance(entry.text, before);
   const turns = [entry.text, ...(entry.then || [])];
   for (const line of turns) {
@@ -42,6 +56,7 @@ function run(entry) {
     state = out.state;
     pending = out.pending;
     said.push(out.say);
+    outs.push(out);
   }
   const intent = pending?.req?.intent || first.intent;
   const confirmed = pending?.kind === 'confirm';
@@ -53,7 +68,22 @@ function run(entry) {
     pending = out.pending;
     said.push(out.say);
   }
-  return { before, state, pending, said, intent, stuck, first };
+  return { before, state, pending, said, outs, intent, stuck, first };
+}
+
+// What the engine gave back on the last turn before "haan", against the entry's `out`.
+function assertOut(entry, r) {
+  const want = entry.expect.out;
+  const out = r.outs.at(-1);
+  const label = entry.text;
+  if (want.say != null) assert.equal(out.say, want.say, `${label}: what was said`);
+  if ('action' in want) assert.equal(out.action ?? null, want.action, `${label}: action`);
+  if (want.customer) {
+    const id = out.customerId ?? out.remind?.customerId;
+    assert.equal(r.state.customers.find((c) => c.id === id)?.name, want.customer, `${label}: the customer the action is about`);
+  }
+  if (want.balance != null) near(rupees(out.remind.balance), want.balance, `${label}: reminder balance`);
+  if (want.days != null) assert.equal(out.remind.days, want.days, `${label}: reminder days`);
 }
 
 const rupees = (paise) => paise / 100;
@@ -88,7 +118,7 @@ function assertSaved(entry, r) {
     const c = state.customers.find((x) => x.id === last.customerId);
     assert.ok(c && (c.name === want.customer || c.name.startsWith(want.customer)), `${label}: saved for ${c?.name}, expected ${want.customer}`);
   }
-  for (const k of ['total', 'paid', 'udhaar', 'amount', 'discount', 'upiPaid']) {
+  for (const k of ['total', 'paid', 'udhaar', 'amount', 'discount', 'upiPaid', 'tendered', 'change']) {
     if (want[k] == null) continue;
     assert.ok(last, `${label}: no entry`);
     const got = k === 'udhaar' && last.udhaar == null ? last.total - last.paid : last[k] ?? 0;
@@ -96,6 +126,7 @@ function assertSaved(entry, r) {
   }
   if (want.refund) assert.equal(last?.refund, want.refund, `${label}: refund`);
   if (want.type) assert.equal(last?.type, want.type, `${label}: entry type`);
+  if (want.via) assert.equal(last?.via, want.via, `${label}: via`);
   if (want.bal) {
     for (const c of state.customers) {
       const was = before.customers.some((b) => b.id === c.id) ? balanceOf(before, c.id) : 0;
@@ -132,6 +163,7 @@ for (const [n, entry] of corpus.entries()) {
     const r = run(entry);
     assertSaneMoney(r.before, r.state, entry.text);
     const ex = entry.expect;
+    if (ex.out) assertOut(entry, r);
     if (ex.save) return assertSaved(entry, r);
     assertUntouched(entry, r);
     if (ex.answer) {
