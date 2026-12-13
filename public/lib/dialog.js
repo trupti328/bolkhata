@@ -2,6 +2,8 @@
 // or an answer. Pure functions, no browser code, so every flow is tested in Node.
 //
 //   respond(state, pending, text) -> { state, pending, say, saved?, cancelled?, show? }
+//   and, for the app to act on: action 'remind' + remind { customerId, balance, days } (open WhatsApp),
+//   action 'show_customer' + customerId (open that khata), action 'bank_check' (as before)
 //
 // `pending` is null when nothing is in progress. Otherwise it is either
 //   { kind: 'ask', slot, req, questions, question }  waiting for one missing thing, or
@@ -52,7 +54,7 @@ export function respond(state, pending, text, { now = new Date(), lang = 'hi', l
   // ("nahi, teen", "300 diye", "Mehta ne liya") still goes to the card.
   if (pending.kind === 'confirm') {
     const fresh = parseUtterance(heard, state);
-    const fresher = ['udhaar_add', 'bank_check', 'help', 'unsupported', 'upi_arrival', 'ask_unpaid_upi', 'ask_upi'].includes(fresh.intent)
+    const fresher = ['udhaar_add', 'bank_check', 'help', 'unsupported', 'upi_arrival', 'ask_unpaid_upi', 'ask_upi', 'remind', 'show_khata', 'set_limit', 'not_given'].includes(fresh.intent)
       || (fresh.intent.startsWith('ask_') && fresh.intent !== 'ask_price')
       || (fresh.intent === 'sale' && pending.req.intent !== 'sale' && fresh.lines.length > 0 && (pending.req.intent !== 'return' || fresh.lines.some((l) => l.itemId)))
       || (fresh.intent === 'return' && pending.req.intent !== 'return');
@@ -87,7 +89,8 @@ export function respondParsed(state, heard, p, { now = new Date(), lang = 'hi' }
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
   const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, billTotal: p.billTotal ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang,
-    discount: p.discount ?? null, discountMode: p.discountMode ?? null, upiPaid: p.upiPaid ?? null, cashPaid: p.cashPaid ?? null, refund: p.refund ?? null };
+    discount: p.discount ?? null, discountMode: p.discountMode ?? null, upiPaid: p.upiPaid ?? null, cashPaid: p.cashPaid ?? null, refund: p.refund ?? null,
+    tendered: p.tendered ?? null, period: p.period ?? null };
 
   // Two people in one sentence: never put one person's goods or money on another.
   if (p.multiple && (p.intent === 'sale' || p.intent === 'payment' || p.intent === 'return')) {
@@ -104,7 +107,15 @@ function start(state, heard, now, lang, p) {
     case 'set_price':
     case 'stock_count':
     case 'ask_balance':
+    case 'remind':
+    case 'show_khata':
+    case 'ask_udhaar_age':
+    case 'set_limit':
+    case 'not_given':
       return advance(state, base, 0, now);
+    case 'note_given':
+      // The note belongs to a sale card; with none open there is nothing to attach it to.
+      return result(state, null, R.noteNoSale);
     case 'correct_last':
       return startCorrection(state, base, now);
     case 'ask_not_in_list': {
@@ -141,6 +152,12 @@ function start(state, heard, now, lang, p) {
       });
       return result(state, null, said.join(' '), { show: { view: 'stock' } });
     }
+    case 'ask_udhaar_given': {
+      const given = L.udhaarGiven(state, p.period, now);
+      return result(state, null, R.udhaarGiven(p.period, money(given.amount), given.count), { show: { view: 'customers' } });
+    }
+    case 'ask_profit':
+      return profitAnswer(state, lang, p.period || 'today', now);
     case 'unsupported':
       return result(state, null, { return: R.noReturns, discount: R.noDiscount, profit: R.noProfit, bill: R.noBill }[p.reason] || R.notUnderstood);
     case 'help':
@@ -165,8 +182,11 @@ function start(state, heard, now, lang, p) {
     case 'ask_today':
       return result(state, null, R.today(stats(state, now)), { show: { view: 'today' } });
     case 'ask_period': {
-      const days = p.period === 'week' ? [0, 1, 2, 3, 4, 5, 6] : [1];
-      const sum = days.map((d) => L.dayStats(state, new Date(now.getTime() - d * 86_400_000)))
+      // Each calendar day in the period, summed.
+      const [from, to] = L.periodBounds(p.period, now);
+      const days = [];
+      for (let d = new Date(from); d.getTime() < to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) days.push(d);
+      const sum = days.map((d) => L.dayStats(state, d))
         .reduce((a, s) => ({ sales: a.sales + s.sales, count: a.count + s.saleCount, udhaar: a.udhaar + s.newUdhaar }), { sales: 0, count: 0, udhaar: 0 });
       return result(state, null, R.period(p.period, money(sum.sales), sum.count, money(sum.udhaar)), { show: { view: 'today' } });
     }
@@ -193,11 +213,17 @@ function start(state, heard, now, lang, p) {
       return result(state, null, R.stockAll(state.items.length, low), { show: { view: 'stock' } });
     }
     case 'ask_top_item': {
+      const period = p.period || 'today';
+      if (period !== 'today') {
+        // The best three of the period, biggest first.
+        const list = L.topItems(state, now, period).slice(0, 3).map((x) => `${itemName(x.item, lang)} ${money(x.amount)}`).join(', ');
+        return result(state, null, R.topItemsFor(period, list), { show: { view: 'today' } });
+      }
       const top = L.topItems(state, now)[0];
       return result(state, null, top ? R.topItem(itemName(top.item, lang), money(top.amount)) : R.topItem(null), { show: { view: 'today' } });
     }
     case 'ask_debtors':
-      return debtorsAnswer(state, lang);
+      return debtorsAnswer(state, lang, now);
     case 'ask_top_debtor': {
       const top = L.topDebtors(state)[0];
       return result(state, null, top ? R.topDebtor(personName(top.customer, lang), money(top.paise)) : R.topDebtor(null), { show: { view: 'customers', customerId: top?.customer.id } });
@@ -214,12 +240,12 @@ function start(state, heard, now, lang, p) {
 // "Who owes money?": everyone with udhaar, biggest first. Up to six names are
 // read out; the full list is on the Customers tab.
 const SPOKEN_NAMES = 6;
-function debtorsAnswer(state, lang) {
+function debtorsAnswer(state, lang, now = new Date()) {
   const R = replies(lang);
-  const debtors = L.topDebtors(state);
+  const debtors = L.debtorsByAge(state, now); // the longest-waiting first
   if (!debtors.length) return result(state, null, R.topDebtor(null), { show: { view: 'customers' } });
   const list = debtors.slice(0, SPOKEN_NAMES)
-    .map((d) => (lang === 'en' ? `${personName(d.customer, lang)} ₹${money(d.paise)}` : `${personName(d.customer, lang)} ${money(d.paise)}`))
+    .map((d) => (lang === 'en' ? `${personName(d.customer, lang)} ₹${money(d.paise)} (${R.ageTag(d.days)})` : `${personName(d.customer, lang)} ${money(d.paise)} (${R.ageTag(d.days)})`))
     .join(', ');
   const rest = Math.max(debtors.length - SPOKEN_NAMES, 0);
   return result(state, null, R.debtors(debtors.length, list, rest, money(L.totalUdhaar(state))), { show: { view: 'customers' } });
@@ -227,9 +253,79 @@ function debtorsAnswer(state, lang) {
 
 function stats(state, now) {
   const s = L.dayStats(state, now);
-  const t = reconcile(state).totals;
-  return { ...s, returns: money(s.returns || 0), sales: money(s.sales), cash: money(s.cash), newUdhaar: money(s.newUdhaar), upi: money(s.upi || 0),
-    upiOk: money(t.verifiedAmount), upiStuck: money(t.waitingAmount + t.missingAmount), hasUpi: (s.upi || 0) > 0 };
+  const truth = reconcile(state);
+  const t = truth.totals;
+  // A sale with no way chosen that a UPI of the same amount settled counts as UPI.
+  let settled = 0;
+  for (const [id, row] of truth.rows) if (row.unknown && row.sources.length && L.isSameDay(L.findEntry(state, id).at, now)) settled += row.amount;
+  const upi = (s.upi || 0) + settled;
+  return { ...s, returns: money(s.returns || 0), sales: money(s.sales), cash: money(s.cash), newUdhaar: money(s.newUdhaar), upi: money(upi),
+    unknown: money(Math.max((s.unknown || 0) - settled, 0)),
+    upiOk: money(t.verifiedAmount), upiStuck: money(t.waitingAmount + t.missingAmount), hasUpi: upi > 0 };
+}
+
+// "aaj kitna munafa hua": profit on the sold items that have a purchase price (the newest delivery
+// of that item alone). Items without one are counted and left out; with none at all it is refused.
+function profitAnswer(state, lang, period, now) {
+  const R = replies(lang);
+  let profit = 0;
+  const priced = new Set();
+  const unpriced = new Set();
+  let sales = 0;
+  for (const e of L.activeEntries(state)) {
+    if (e.type !== 'sale' || !L.inPeriod(e.at, period, now)) continue;
+    sales += 1;
+    for (const l of e.lines) {
+      const cost = L.lastPurchase(state, l.itemId);
+      if (!cost) { unpriced.add(l.itemId); continue; }
+      priced.add(l.itemId);
+      // A discount on the bill is shared over its lines.
+      const revenue = e.subtotal > 0 && e.total !== e.subtotal ? Math.round((l.amount * e.total) / e.subtotal) : l.amount;
+      profit += revenue - Math.round((l.q * cost.perUnit) / L.Q);
+    }
+  }
+  if (!sales) return result(state, null, R.noSalesIn(period), { show: { view: 'today' } });
+  if (!priced.size) return result(state, null, R.noProfit);
+  return result(state, null, R.profit(period, money(Math.abs(profit)), profit < 0, [...unpriced].filter((id) => !priced.has(id)).length), { show: { view: 'today' } });
+}
+
+// A customer's facts: what they owe, and for how long (days since the oldest unpaid udhaar).
+// remind -> action 'remind' (the app opens WhatsApp); show_khata -> action 'show_customer'.
+function customerFacts(state, req, now) {
+  const R = replies(req.lang);
+  const id = req.customer.id;
+  const name = nameOf(state, id, req.lang);
+  const bal = L.balanceOf(state, id);
+  const days = L.udhaarAge(state, id, now) ?? 0;
+  const kind = bal > 0 ? 'owes' : bal < 0 ? 'advance' : 'clear';
+  const show = { view: 'customers', customerId: id };
+  if (req.intent === 'remind') {
+    if (bal <= 0) return result(state, null, R.nothingToRemind(name), { show });
+    return result(state, null, R.remind(name, money(bal), days), { action: 'remind', remind: { customerId: id, balance: bal, days }, show });
+  }
+  if (req.intent === 'show_khata') return result(state, null, R.khata(name, money(Math.abs(bal)), days, kind), { action: 'show_customer', customerId: id, show });
+  return result(state, null, R.udhaarAge(name, money(Math.abs(bal)), days, kind), { show });
+}
+
+// "Ramesh ne cheeni maangi par khatam thi": nothing is sold and no money moves. The shortage is written
+// at once (no "haan": there is no money to get wrong) and joins the order list. If that customer owes,
+// the reminder is offered too (action 'remind').
+function notGiven(state, req, now) {
+  const R = replies(req.lang);
+  const itemIds = [...new Set((req.lines || []).map((l) => l.itemId).filter(Boolean))];
+  if (!itemIds.length) return result(state, null, R.notUnderstood, { notUnderstood: true });
+  const customerId = req.customer?.status === 'matched' ? req.customer.id : null;
+  const res = L.record(state, L.quoteShortage(state, { itemIds, customerId }), { now, heard: req.heard });
+  const names = itemIds.map((id) => itemName(itemOf(state, id), req.lang)).join(', ');
+  const bal = customerId ? L.balanceOf(res.state, customerId) : 0;
+  const out = { saved: res.entry };
+  let say = R.notGiven(names);
+  if (customerId && bal > 0) {
+    const days = L.udhaarAge(res.state, customerId, now) ?? 0;
+    say = `${say} ${R.notGivenOwes(nameOf(res.state, customerId, req.lang), money(bal), days)}`;
+    Object.assign(out, { action: 'remind', remind: { customerId, balance: bal, days }, show: { view: 'customers', customerId } });
+  }
+  return result(res.state, null, say, out);
 }
 
 // ---------- move an entry forward: ask the next missing thing, or read it back ----------
@@ -267,6 +363,13 @@ function advance(state, req, questions, now) {
     return ask('customer_choice', question, { candidates: req.customer.ids });
   }
 
+  if (req.intent === 'remind' || req.intent === 'show_khata' || req.intent === 'ask_udhaar_age') {
+    if (!req.customer) return ask('customer', R.askWhose);
+    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
+    return customerFacts(state, req, now);
+  }
+  if (req.intent === 'not_given') return notGiven(state, req, now);
+
   if (req.intent === 'ask_balance') {
     if (!req.customer) return ask('customer', R.askWhose);
     if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
@@ -297,8 +400,9 @@ function advance(state, req, questions, now) {
   } else if (req.intent === 'sale') {
     if (req.discountMode === 'ask' && !req.discount) return ask('discount', R.askDiscount);
     if (!req.paidMode) {
-      // Udhaar needs a name. With no customer named, the sale can only be cash.
-      if (!req.customer) req = { ...req, paidMode: 'all', cash: true };
+      // Udhaar needs a name. With no customer named and nothing said about how it was paid, the money
+      // is taken as paid but the way (cash, UPI, udhaar) is left to choose later: never guessed as cash.
+      if (!req.customer) req = { ...req, paidMode: 'all', via: 'unknown' };
       else return ask('paid', R.askPaid);
     }
   } else if (req.intent === 'payment') {
@@ -321,6 +425,10 @@ function advance(state, req, questions, now) {
     if (noQty >= 0) return ask('quantity', askQuantity(R, itemOf(state, req.lines[noQty].itemId), req.lang), { lineIndex: noQty });
   } else if (req.intent === 'set_price') {
     if (req.amount == null) return ask('amount', R.askNewPrice);
+  } else if (req.intent === 'set_limit') {
+    if (!req.customer) return ask('customer', R.askWhose);
+    if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
+    if (req.amount == null) return ask('amount', R.askLimit);
   } else if (req.intent === 'udhaar_add') {
     if (req.customer.status === 'new') return result(state, null, R.noSuchCustomer(spokenName(req.customer, req.lang)));
     if (req.amount == null) return ask('amount', R.askAmount);
@@ -401,6 +509,8 @@ export function buildDraft(state, req) {
     // "40 cash, baaki UPI": the UPI part is whatever the cash did not cover.
     if (r.cashPaid != null) r = { ...r, upiPaid: Math.max(net - r.cashPaid, 0), cashPaid: null, paidMode: 'all' };
     let paid = r.paidMode === 'all' ? 'all' : r.paidMode === 'none' ? 0 : r.paid;
+    // "500 ka note diya" and nothing else about paying: the note paid, up to the bill.
+    if (r.paidMode === 'tendered') paid = r.tendered >= net ? 'all' : r.tendered;
     // "50 udhaar, baaki cash": paid = the bill (after any discount) minus what goes on udhaar.
     if (r.paidMode === 'except') {
       // "tel diya, 250 ka, udhaar mein": more udhaar than the bill means the amount was the bill.
@@ -411,7 +521,7 @@ export function buildDraft(state, req) {
     }
     let upiPaid = r.upiPaid;
     if (upiPaid != null && (paid === 'all' || paid === net) && upiPaid > net) upiPaid = net; // "rest cash": never more than the bill
-    return { state: s, req: r, draft: L.quoteSale(s, { customerId, lines, paid, via: r.via, discount, upiPaid }) };
+    return { state: s, req: r, draft: L.quoteSale(s, { customerId, lines, paid, via: r.via, discount, upiPaid, tendered: r.tendered ?? null }) };
   }
   if (req.intent === 'return') {
     const lines = reqLines.map((l) => ({ itemId: l.itemId, q: l.q }));
@@ -419,6 +529,7 @@ export function buildDraft(state, req) {
   }
   if (req.intent === 'payment') return { state: s, draft: L.quotePayment(s, { customerId, amount: req.amount, via: req.via }) };
   if (req.intent === 'udhaar_add') return { state: s, draft: L.quoteUdhaar(s, { customerId, amount: req.amount }) };
+  if (req.intent === 'set_limit') return { state: s, draft: L.quoteLimit(s, { customerId, amount: req.amount }) };
   if (req.intent === 'stock_in') {
     const draft = L.quoteStockIn(s, { lines: reqLines.map((l) => ({ itemId: l.itemId, q: l.q })), cost: req.cost });
     // Who it came from, and when it expires: kept with the delivery (shopkeepers asked for both).
@@ -454,10 +565,21 @@ function readBackBody(s, req, draft) {
     // Selling more than the app thinks is on the shelf: still allowed (the count may be
     // off), but said out loud so a misheard quantity is caught before "haan".
     const levels = L.stockLevels(s);
-    const short = draft.lines.map((l) => ({ item: itemOf(s, l.itemId), q: l.q, have: levels.get(l.itemId) ?? 0 }))
-      .filter((x) => x.have > 0 && x.q > x.have); // an item with no stock count (new, or never counted) has nothing to warn about
-    const warn = short.map((x) => R.moreThanStock(itemName(x.item, req.lang), qty(Math.max(x.have, 0), x.item.unit, req.lang))).join(' ');
-    return (warn ? `${warn} ` : '') + R.sale({
+    const checked = draft.lines.map((l) => ({ item: itemOf(s, l.itemId), q: l.q, have: levels.get(l.itemId) ?? 0 }));
+    // An item at 0 (or below) that has a stock count on record is "not in stock, write it anyway?"; one with no
+    // count at all (new, or never counted) has nothing to warn about.
+    const none = checked.filter((x) => x.have <= 0 && L.hasStockRecord(s, x.item.id));
+    const short = checked.filter((x) => x.have > 0 && x.q > x.have);
+    const warn = [...none.map((x) => R.noStock(itemName(x.item, req.lang))),
+      ...short.map((x) => R.moreThanStock(itemName(x.item, req.lang), qty(Math.max(x.have, 0), x.item.unit, req.lang)))].join(' ');
+    // A new udhaar that takes the customer past their credit limit.
+    let over = '';
+    if (draft.customerId && draft.udhaar > 0) {
+      const limit = L.limitOf(s, draft.customerId);
+      const after = L.balanceOf(s, draft.customerId) + draft.udhaar;
+      if (limit != null && after > limit) over = R.overLimit(nameOf(s, draft.customerId, req.lang), money(limit), money(after));
+    }
+    const body = R.sale({
       name: draft.customerId ? nameOf(s, draft.customerId, req.lang) : '',
       newName: req.customer?.status === 'new' ? spokenName(req.customer, req.lang) : '',
       lines: lineText(s, draft.lines, req.lang),
@@ -465,9 +587,12 @@ function readBackBody(s, req, draft) {
       subtotal: money(draft.subtotal), discount: money(draft.discount || 0),
       split: draft.upiPaid > 0 && draft.upiPaid < draft.paid ? { upi: money(draft.upiPaid), cash: money(draft.paid - draft.upiPaid) } : null,
       raw: { paid: draft.paid, udhaar: draft.udhaar, discount: draft.discount || 0 },
-      cash: !draft.customerId && req.via !== 'upi' && !draft.upiPaid,
+      cash: !draft.customerId && req.via !== 'upi' && !draft.upiPaid && draft.via !== 'unknown',
       upi: req.via === 'upi',
+      unknown: draft.via === 'unknown',
     });
+    // The note handed over: what goes back to the customer.
+    return `${warn ? `${warn} ` : ''}${over ? `${over} ` : ''}${body}${draft.change > 0 ? ` ${R.changeDue(money(draft.change))}` : ''}`;
   }
   if (draft.type === 'return') {
     const owed = draft.customerId ? L.balanceOf(s, draft.customerId) : 0;
@@ -485,6 +610,10 @@ function readBackBody(s, req, draft) {
   }
   if (draft.type === 'opening_balance') {
     return R.udhaarAdd(nameOf(s, draft.customerId, req.lang), money(draft.amount), money(L.balanceOf(s, draft.customerId) + draft.amount));
+  }
+  if (draft.type === 'limit') {
+    const before = L.limitOf(s, draft.customerId);
+    return R.limitSet(nameOf(s, draft.customerId, req.lang), money(draft.amount), before ? money(before) : '');
   }
   if (draft.type === 'set_price') {
     const item = itemOf(s, draft.itemId);
@@ -545,6 +674,13 @@ function withExtras(state, req, heard) {
   return next;
 }
 
+// "500 ka note diya" said at a sale: the customer handed over that note. With no amount paid said, the
+// note paid (up to the bill); an unknown way of paying becomes cash.
+function withNote(req, tendered) {
+  const paidMode = !req.paidMode || req.paidMode === 'none' ? 'tendered' : req.paidMode;
+  return { ...req, tendered, paidMode, paid: paidMode === 'tendered' ? null : req.paid, via: req.via === 'unknown' ? null : req.via };
+}
+
 function setLine(req, index, patch) {
   return { ...req, lines: req.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) };
 }
@@ -562,7 +698,7 @@ function answer(state, pending, heard, now) {
     else if (fresh) next = { ...req, customer: { status: 'new', ...fresh } };
   } else if (slot === 'customer') {
     // "Whose balance?" answered with "sabka" / "सगळ्यांचे": give the whole list.
-    if (req.intent === 'ask_balance' && meansEveryone(heard)) return debtorsAnswer(state, req.lang);
+    if (req.intent === 'ask_balance' && meansEveryone(heard)) return debtorsAnswer(state, req.lang, now);
     const p = parseUtterance(heard, state);
     if (p.customer?.status === 'matched' || p.customer?.status === 'ambiguous') next = { ...req, customer: p.customer };
     else {
@@ -579,6 +715,9 @@ function answer(state, pending, heard, now) {
       const q = line.q == null ? null : toQuantity(line.q / L.Q, line.unit, itemOf(state, itemId));
       next = setLine(req, pending.lineIndex, { itemId, q });
     }
+  } else if (slot === 'paid' && parseUtterance(heard, state).tendered != null) {
+    // "500 ka note diya": the note paid; the change is worked out from the bill.
+    next = withNote(req, parseUtterance(heard, state).tendered);
   } else if (slot === 'paid' && saysQuantity(heard, state)) {
     // "nahi nahi, 3 kilo", "नाही, दोन ब्रेड": a fix to the quantity, not ₹3 paid. The question
     // is asked again unless the answer also said how it was paid.
@@ -669,6 +808,12 @@ function confirmTurn(state, pending, heard, now) {
 // Apply "teen kilo", "cheeni teen kilo thi", "300 diye", "nahi, Mehta" to an entry being read back.
 export function applyDetails(state, req, text) {
   const p = parseUtterance(text, state);
+  // A note handed over at the card: "100 ka note diya", "500 ka note diya, baaki wapas kiya".
+  if (p.tendered != null && req.intent === 'sale' && !p.lines.length) {
+    const next = withNote(req, p.tendered);
+    if (p.customer?.status === 'matched') next.customer = p.customer;
+    return { req: next };
+  }
   const lines = p.intent === 'correct_last' ? p.correction.lines : p.lines;
   let amount = p.intent === 'correct_last' ? p.correction.paid : (p.paid ?? p.amount ?? p.cost);
   let bareNumber = null;
@@ -748,7 +893,7 @@ function entryToReq(state, e) {
   const customer = e.customerId ? { status: 'matched', id: e.customerId } : null;
   if (e.type === 'sale') {
     const paidMode = e.udhaar === 0 ? 'all' : e.paid === 0 ? 'none' : 'amount';
-    return { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), paidMode, paid: e.paid, via: e.via, discount: e.discount ?? null, upiPaid: e.upiPaid ?? null };
+    return { intent: 'sale', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), paidMode, paid: e.paid, via: e.via, discount: e.discount ?? null, upiPaid: e.upiPaid ?? null, tendered: e.tendered ?? null };
   }
   if (e.type === 'return') return { intent: 'return', customer, lines: e.lines.map((l) => ({ itemId: l.itemId, q: l.q, amount: null })), amount: e.amount, refund: e.refund };
   if (e.type === 'payment') return { intent: 'payment', customer, amount: e.amount, lines: [], via: e.via };
@@ -801,6 +946,7 @@ export function commit(state, pending, now = new Date()) {
     ? L.correct(built.state, req.correctionOf, built.draft, { now, heard: req.heard })
     : L.record(built.state, built.draft, { now, heard: req.heard });
   const id = res.entry.customerId;
+  if (res.entry.type === 'limit') return result(res.state, null, R.limitSaved(nameOf(res.state, id, req.lang), money(res.entry.amount)), { saved: res.entry, show: { view: 'customers', customerId: id } });
   if (res.entry.type === 'return') {
     const who = id ? nameOf(res.state, id, req.lang) : '';
     return result(res.state, null, R.returnSaved(res.entry.refund, who, id ? money(L.balanceOf(res.state, id)) : '', money(res.entry.amount)), { saved: res.entry, show: id ? { view: 'customers', customerId: id } : null });
