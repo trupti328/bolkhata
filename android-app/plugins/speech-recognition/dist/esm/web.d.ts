@@ -1,5 +1,5 @@
 import { WebPlugin } from '@capacitor/core';
-import type { PermissionStatus, SpeechRecognitionPlugin, UtteranceOptions } from './definitions';
+import type { DownloadOnDeviceResult, OnDeviceStatus, PermissionStatus, SpeechRecognitionPlugin, UtteranceOptions } from './definitions';
 export declare class SpeechRecognitionWeb extends WebPlugin implements SpeechRecognitionPlugin {
     available(): Promise<{
         available: boolean;
@@ -20,6 +20,12 @@ export declare class SpeechRecognitionWeb extends WebPlugin implements SpeechRec
     requestPermission(): Promise<void>;
     checkPermissions(): Promise<PermissionStatus>;
     requestPermissions(): Promise<PermissionStatus>;
+    onDeviceStatus(_options?: {
+        language?: string;
+    }): Promise<OnDeviceStatus>;
+    downloadOnDevice(_options?: {
+        language?: string;
+    }): Promise<DownloadOnDeviceResult>;
 }
 declare const SpeechRecognition: SpeechRecognitionWeb;
 export { SpeechRecognition };

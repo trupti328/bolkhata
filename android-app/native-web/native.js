@@ -17,6 +17,8 @@
   // The plugin reports Android's error texts. app.js understands Chrome's codes.
   function chromeCode(message) {
     var m = String(message || '').toLowerCase();
+    // The phone's own recognizer is not there: the same error Chrome gives.
+    if (m.indexOf('on_device_unavailable') >= 0) return 'language-not-supported';
     if (m.indexOf('permission') >= 0) return 'not-allowed';
     if (m.indexOf('network') >= 0 || m.indexOf('server') >= 0) return 'network';
     if (m.indexOf('no match') >= 0 || m.indexOf('no speech') >= 0 || m.indexOf('understand') >= 0) return 'no-speech';
@@ -98,7 +100,9 @@
   }
 
   // What to ask Android for, for one sentence.
-  function listenOptions(lang) {
+  // processLocally: the caller wants no audio to leave the phone (Chrome's
+  // on-device Web Speech API). Then only the phone's own recognizer is used.
+  function listenOptions(lang, processLocally) {
     var auto = (saved('bolkhata.langMode') || 'auto') === 'auto';
     // The phone's own recognizer works offline and is the one that can switch
     // languages. Use it when it has the language installed; otherwise Google's
@@ -110,7 +114,7 @@
     // at least two to switch between; until then, use the online one.
     var phoneHas = APP_LANGUAGES.map(onPhoneTag).filter(Boolean);
     var phoneFits = Boolean(phoneLang) && (!auto || phoneHas.length > 1);
-    var onDevice = forced === 'phone' || (forced !== 'online' && phoneFits);
+    var onDevice = Boolean(processLocally) || forced === 'phone' || (forced !== 'online' && phoneFits);
     var language = onDevice && phoneLang ? phoneLang : lang;
     var languages = [];
     if (auto && onDevice) languages = phoneHas; // way 1: the phone detects and switches
@@ -128,6 +132,7 @@
     this.interimResults = true;
     this.continuous = false;
     this.maxAlternatives = 3;
+    this.processLocally = false; // true: on-device only, no audio leaves the phone
     this.onresult = null;
     this.onerror = null;
     this.onend = null;
@@ -158,7 +163,7 @@
         // partialResults stays off: with it on, the plugin can't tell the final
         // result from a partial one and drops errors. Off, start() simply resolves
         // with the guesses when the speaker pauses, or rejects with the error.
-        var opts = listenOptions(self.lang);
+        var opts = listenOptions(self.lang, self.processLocally);
         opts.maxResults = self.maxAlternatives || 3;
         opts.partialResults = false;
         opts.popup = false;
@@ -199,6 +204,55 @@
     this._stopped = true;
     speech.stop().catch(function () {});
     this._end();
+  };
+
+  // ---------- Chrome's on-device Web Speech API ----------
+  // SpeechRecognition.available({ langs, processLocally }) and .install(...), so
+  // voice.js has one code path on the web and in the app.
+  var SEVERITY = { available: 0, downloading: 1, downloadable: 2, unavailable: 3 };
+
+  // The plugin's onDeviceStatus -> Chrome's word for it.
+  function availability(s) {
+    if (!s || !s.available) return 'unavailable';
+    if (s.installed === true) return 'available';
+    if (s.pending) return 'downloading';
+    if (s.supported) return 'downloadable';
+    if (s.installed == null) return 'available'; // Android before 13 cannot say: assume it is there
+    return 'unavailable';
+  }
+
+  function langList(opts) {
+    var langs = opts && opts.langs;
+    if (typeof langs === 'string') langs = [langs];
+    return langs && langs.length ? langs : ['hi-IN'];
+  }
+
+  NativeRecognition.available = function (opts) {
+    if (!(opts && opts.processLocally)) {
+      return speech.available()
+        .then(function (r) { return r && r.available ? 'available' : 'unavailable'; })
+        .catch(function () { return 'unavailable'; });
+    }
+    return Promise.all(langList(opts).map(function (lang) {
+      return Promise.resolve().then(function () { return speech.onDeviceStatus({ language: lang }); })
+        .then(availability)
+        .catch(function () { return 'unavailable'; });
+    })).then(function (all) {
+      // Several languages: as ready as the least ready one.
+      return all.reduce(function (worst, a) { return SEVERITY[a] > SEVERITY[worst] ? a : worst; }, 'available');
+    });
+  };
+
+  // true when Android took the request to download (it shows its own notice).
+  NativeRecognition.install = function (opts) {
+    if (!(opts && opts.processLocally)) return Promise.resolve(false);
+    return Promise.all(langList(opts).map(function (lang) {
+      return Promise.resolve().then(function () { return speech.downloadOnDevice({ language: lang }); })
+        .then(function (r) { return Boolean(r && r.started); })
+        .catch(function () { return false; });
+    })).then(function (all) {
+      return all.every(Boolean);
+    });
   };
 
   window.SpeechRecognition = NativeRecognition;
