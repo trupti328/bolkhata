@@ -65,7 +65,7 @@ test('llm.js gives up after the time limit', async () => {
   delete process.env.LLM_API_KEY;
 });
 
-test('llm.js asks Groq first and reads JSON after Qwen thinking; Gemini, then OpenRouter, are the fallbacks', async () => {
+test('llm.js tries Gemini, then Groq (reading JSON after Qwen thinking), then OpenRouter', async () => {
   process.env.GEMINI_API_KEY = 'g-key';
   process.env.GROQ_API_KEY = 'q-key';
   process.env.OPENROUTER_API_KEY = 'o-key';
@@ -90,7 +90,7 @@ test('llm.js asks Groq first and reads JSON after Qwen thinking; Gemini, then Op
   const last = await parseWithLlm('Sunita ne pachas diye', ctx, { fetchImpl: onlyOpenRouter });
   assert.equal(last.provider, 'openrouter');
   assert.equal(last.amountRupees, 50);
-  assert.equal(calls.length, 3, 'groq, gemini, then openrouter');
+  assert.equal(calls.length, 3, 'gemini, groq, then openrouter');
   delete process.env.GEMINI_API_KEY;
   delete process.env.GROQ_API_KEY;
   delete process.env.OPENROUTER_API_KEY;

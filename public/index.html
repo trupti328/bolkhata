@@ -2,6 +2,23 @@
 <html lang="hi">
 <head>
   <meta charset="utf-8">
+  <script>
+    // One address for phone and laptop. A laptop (wide screen with a mouse) gets the full
+    // khata; a phone or tablet gets the talking app. "?app" opens the app on a laptop too
+    // (kept for this tab), "?screen" goes back. The Android app never switches.
+    (function () {
+      var q = location.search;
+      try {
+        if (/[?&]app\b/.test(q)) sessionStorage.setItem('bolkhata.app', '1');
+        if (/[?&]screen\b/.test(q)) sessionStorage.removeItem('bolkhata.app');
+        var wantApp = sessionStorage.getItem('bolkhata.app') === '1';
+        var native = location.protocol === 'https:' && location.hostname === 'localhost';
+        if (!native && !wantApp && matchMedia('(min-width: 1000px) and (hover: hover) and (pointer: fine)').matches) {
+          location.replace('screen.html' + location.hash);
+        }
+      } catch (e) { /* storage blocked: stay on the app */ }
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="BolKhata: a voice-first udhaar and sales ledger for kirana shops, in Hindi, Marathi and English.">
@@ -30,7 +47,7 @@
     </div>
     <div class="top-actions">
       <span class="offline-dot" id="offline" hidden></span>
-      <a class="big-screen" id="bigScreen" href="screen.html"></a>
+      <a class="big-screen" id="bigScreen" href="./?screen"></a>
       <button type="button" class="icon-btn" id="install" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/></svg></button>
       <button type="button" class="icon-btn" id="mute" data-action="toggle-sound" aria-pressed="false"></button>
       <button type="button" class="icon-btn" id="settingsBtn" data-tab="settings">

@@ -68,7 +68,7 @@ export async function setNotes(on) {
   return ok;
 }
 
-export const NOTE = { update: 1, evening: 2 };
+export const NOTE = { update: 1, evening: 2, upi: 3, test: 4 };
 
 // Show one now. A tag/id replaces the earlier one of the same kind instead of stacking.
 export async function notify(id, title, body) {
