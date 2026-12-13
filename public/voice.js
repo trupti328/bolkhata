@@ -74,7 +74,7 @@ export function voicesFor(lang) {
 
 // Marathi voices are missing on many phones; a Hindi voice reads Devanagari Marathi well.
 function pickVoice(lang) {
-  const chosen = voiceChoice(lang) && voices.find((v) => v.name === voiceChoice(lang));
+  const chosen = voiceChoice(lang) && voiceChoice(lang) !== AI_VOICE && voices.find((v) => v.name === voiceChoice(lang));
   if (chosen) return chosen;
   const want = LOCALE[lang] || 'hi-IN';
   return voices.find((v) => v.lang === want)
@@ -83,7 +83,44 @@ function pickVoice(lang) {
     || null;
 }
 
-export function speak(text, lang) {
+// The AI voice (Settings): spoken by the server (/api/speak, OpenRouter), played here.
+// Off, offline, slow (4 s) or failing: the phone's own voice speaks instead.
+export const AI_VOICE = '__ai__';
+let speakUrl = '';
+let playing = null;
+export function setSpeakUrl(url) { speakUrl = url || ''; }
+export const aiVoiceAvailable = () => Boolean(speakUrl);
+
+async function speakOnline(text, lang) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(speakUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, lang }), signal: controller.signal });
+    if (!res.ok || !(res.headers.get('content-type') || '').startsWith('audio')) return false;
+    const url = URL.createObjectURL(await res.blob());
+    clearTimeout(timer);
+    return await new Promise((resolve) => {
+      const audio = new Audio(url);
+      playing = audio;
+      audio.playbackRate = voiceRate();
+      const done = (ok) => { URL.revokeObjectURL(url); if (playing === audio) playing = null; resolve(ok); };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      audio.play().catch(() => done(false));
+    });
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function speak(text, lang) {
+  if (text && voiceChoice(lang) === AI_VOICE && speakUrl && navigator.onLine && await speakOnline(text, lang)) return true;
+  return speakOnDevice(text, lang);
+}
+
+function speakOnDevice(text, lang) {
   return new Promise((resolve) => {
     if (!canSpeak() || !text) {
       resolve(false);
@@ -115,5 +152,6 @@ export function speak(text, lang) {
 }
 
 export function stopSpeaking() {
+  if (playing) { playing.pause(); playing = null; }
   if (canSpeak()) window.speechSynthesis.cancel();
 }

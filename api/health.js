@@ -3,6 +3,7 @@
 // answered and how fast (never the keys themselves). At most once a minute per server.
 import { llmConfigured, parseWithLlm, providers } from '../llm.js';
 import { cors } from './_origin.js';
+import { speakWithOpenRouter } from './speak.js';
 
 let lastCheck = 0;
 const SAMPLE = 'Sunita ne 2 kilo chawal liya, udhaar';
@@ -23,6 +24,15 @@ export default async function handler(req, res) {
         body.check[name] = { ok: true, ms: Date.now() - t0, intent: r.intent ?? null };
       } catch (err) {
         body.check[name] = { ok: false, ms: Date.now() - t0, error: String(err.message || err).slice(0, 80) };
+      }
+    }
+    if (process.env.OPENROUTER_API_KEY) {
+      const t0 = Date.now();
+      try {
+        const { audio, model } = await speakWithOpenRouter('नमस्ते, सुनीता देशमुख का 120 रुपये बाकी है।', { timeoutMs: 8000 });
+        body.check.voice = { ok: true, ms: Date.now() - t0, model, bytes: audio.length };
+      } catch (err) {
+        body.check.voice = { ok: false, ms: Date.now() - t0, error: String(err.message || err).slice(0, 80) };
       }
     }
   } else if (wantCheck) body.check = 'wait a minute between checks';

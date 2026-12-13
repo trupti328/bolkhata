@@ -18,7 +18,7 @@ import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL, dateOf, daysUntil } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
-import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking, voicesFor, voiceChoice, voiceRate, setVoiceChoice, setVoiceRate } from './voice.js';
+import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking, voicesFor, voiceChoice, voiceRate, setVoiceChoice, setVoiceRate, setSpeakUrl, aiVoiceAvailable, AI_VOICE } from './voice.js';
 import { MODES, LANGS, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
@@ -466,7 +466,7 @@ function voiceSettingsHtml() {
   const rates = [[0.85, u.rateSlow], [1, u.rateNormal], [1.15, u.rateFast]];
   return `<div class="set-card voice-card">
     <label class="set-label" for="voicePick">${esc(u.voiceTitle)}</label>
-    ${list.length ? `<select id="voicePick" data-setting="voice"><option value="">${esc(u.voiceDefault)}</option>${list.map((v) => `<option value="${esc(v.name)}"${v.name === chosen ? ' selected' : ''}>${esc(v.name)}${v.local ? '' : ' ☁'}</option>`).join('')}</select>`
+    ${list.length || aiVoiceAvailable() ? `<select id="voicePick" data-setting="voice"><option value="">${esc(u.voiceDefault)}</option>${aiVoiceAvailable() ? `<option value="${AI_VOICE}"${chosen === AI_VOICE ? ' selected' : ''}>${esc(u.voiceAi)}</option>` : ''}${list.map((v) => `<option value="${esc(v.name)}"${v.name === chosen ? ' selected' : ''}>${esc(v.name)}${v.local ? '' : ' ☁'}</option>`).join('')}</select>`
       : `<p class="set-hint">${esc(u.voiceNone)}</p>`}
     <div class="set-label">${esc(u.voiceRate)}</div>
     <div class="seg" role="radiogroup">${rates.map(([r, label]) => `<button type="button" role="radio" data-action="voice-rate" data-rate="${r}" aria-checked="${Math.abs(rate - r) < 0.01}">${esc(label)}</button>`).join('')}</div>
@@ -1111,7 +1111,12 @@ window.BolKhata = {
 const API = isNative() ? SITE.replace(/\/$/, '') : '';
 app.ai = false;
 if (!isNative() || API) {
-  fetch(`${API}/api/health`).then((r) => (r.ok ? r.json() : null)).then((h) => { app.ai = Boolean(h?.llm); if (app.view === 'settings') renderView(); }).catch(() => {});
+  fetch(`${API}/api/health`).then((r) => (r.ok ? r.json() : null)).then((h) => {
+    app.ai = Boolean(h?.llm);
+    // The AI voice needs the OpenRouter key on the server.
+    if (h?.providers?.includes('openrouter')) setSpeakUrl(`${API}/api/speak`);
+    if (app.view === 'settings') renderView();
+  }).catch(() => {});
 }
 const aiReady = () => app.ai;
 try { localStorage.removeItem('bolkhata.aiKey'); } catch { /* nothing kept */ }
