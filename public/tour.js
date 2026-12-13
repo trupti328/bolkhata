@@ -1,7 +1,8 @@
 // A guided demo: one step at a time, a soft spotlight on the part of the screen
 // being explained and a short note beside it. Used by the phone app and the shop screen.
 //
-//   startTour([{ target, text, action?: { label, run }, waitFor?, before? }, ...], { labels })
+//   startTour([{ target, text, action?: { label, run }, waitFor?, before? }, ...], { labels, onEnd? })
+//     onEnd    optional; runs once when the tour closes (last step done, Skip or Esc)
 //     target   CSS selector (or a function returning an element) to point at
 //     text     what to say about it
 //     action   an optional button that does the thing for the viewer ("say it for me")
@@ -31,7 +32,8 @@ const CSS = `
 const DEFAULT_LABELS = { next: 'आगे', done: 'समाप्त', skip: 'छोड़ें', of: (a, b) => `${a} / ${b}` };
 let active = null;
 
-export function startTour(steps, { labels = DEFAULT_LABELS } = {}) {
+export function startTour(steps, { labels = DEFAULT_LABELS, onEnd = null } = {}) {
+  if (active) active.onEnd = null; // a new tour replacing this one is not its end
   stopTour();
   if (!document.getElementById('tour-css')) {
     const style = document.createElement('style');
@@ -44,7 +46,7 @@ export function startTour(steps, { labels = DEFAULT_LABELS } = {}) {
   note.setAttribute('role', 'dialog');
   note.setAttribute('aria-live', 'polite');
   document.body.append(ring, note);
-  active = { steps, labels, i: -1, ring, note, timer: 0 };
+  active = { steps, labels, i: -1, ring, note, timer: 0, onEnd };
   go(0);
   // Follow the target as the app redraws and the page scrolls; move on when a step's wait is met.
   active.timer = setInterval(() => {
@@ -64,7 +66,9 @@ export function stopTour() {
   active.note.remove();
   removeEventListener('resize', place);
   removeEventListener('keydown', onKey);
+  const { onEnd } = active;
   active = null;
+  onEnd?.();
 }
 
 function onKey(e) { if (e.key === 'Escape') stopTour(); }
