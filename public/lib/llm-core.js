@@ -6,10 +6,12 @@
 
 export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const GROQ_API = 'https://api.groq.com/openai/v1/chat/completions';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+// Google's alias for its current Flash model (fixed names like gemini-2.5-flash get retired).
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b';
 export const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
-export const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-31b-it:free';
+// Free models are often busy (HTTP 429): OpenRouter tries the next one in the list itself.
+export const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-31b-it:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-26b-a4b-it:free';
 
 // The answer's shape. Gemini is asked for exactly this JSON and nothing else.
 export const SCHEMA = {
@@ -85,7 +87,8 @@ function askChat(url, name, text, context, { key, model, fetchImpl, timeoutMs, j
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model,
+        // "a,b,c": OpenRouter falls back through the list (models); others take one name.
+        ...(model.includes(',') ? { model: model.split(',')[0].trim(), models: model.split(',').map((m) => m.trim()).filter(Boolean) } : { model }),
         temperature: 0,
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         messages: [
