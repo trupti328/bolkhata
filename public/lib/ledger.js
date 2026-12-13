@@ -341,9 +341,17 @@ export function isSameDay(iso, now) {
 // "Today's sales" is the value of goods sold today (after any discount), paid or on udhaar.
 // Returns are their own number: they never reduce sales. A cash refund lowers cash.
 export function dayStats(state, now = new Date()) {
-  const stats = { sales: 0, cash: 0, upi: 0, card: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0, unknown: 0 };
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return rangeStats(state, from, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime());
+}
+
+// The same numbers for any stretch of time [from, to) in milliseconds: a day, a week, a month.
+// collected: udhaar paid back in that time (part of cash/upi/card already, kept apart for reports).
+export function rangeStats(state, from, to) {
+  const stats = { sales: 0, cash: 0, upi: 0, card: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0, unknown: 0, collected: 0 };
   for (const e of activeEntries(state)) {
-    if (!isSameDay(e.at, now)) continue;
+    const t = new Date(e.at).getTime();
+    if (!(t >= from && t < to)) continue;
     if (e.type === 'sale') {
       stats.sales += e.total;
       const upi = upiOf(e);
@@ -359,6 +367,7 @@ export function dayStats(state, now = new Date()) {
     } else if (e.type === 'payment') {
       if (e.via === 'upi') stats.upi += e.amount; else if (e.via === 'card') stats.card += e.amount; else stats.cash += e.amount;
       stats.paymentCount += 1;
+      stats.collected += e.amount;
     } else if (e.type === 'return') {
       stats.returns += e.amount;
       stats.returnCount += 1;

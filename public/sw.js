@@ -34,7 +34,7 @@ const FILES = [
   './lib/sms.js',
   './lib/alerts.js',
   './lib/soundbox.js',
-  './lib/reconcile.js',
+  './lib/reconcile.js', './lib/digest.js', './lib/digest-text.js', './lib/nightly.js',
   './lib/payments.js',
   './lib/ai.js',
   './lib/sync.js',
