@@ -8,3 +8,5 @@ android-app/www
 android-app/test-shots
 android-app/plugins/*/node_modules
 android-app/plugins/*/android/build
+.env*
+.vercel
