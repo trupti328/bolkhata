@@ -906,6 +906,15 @@ function pickBest(guesses) {
 
 // follow: false for the example buttons. Tapping an example is not choosing a
 // language, so the reply stays in the language on screen and nothing switches.
+// What a reading of a sentence comes to, to compare the AI's with the rules': who, what,
+// how much, and how it was paid. Two readings that match here make the same card.
+function readingOf(o) {
+  const r = o?.pending?.req;
+  if (!r) return o?.notUnderstood ? 'none' : `answer:${o?.say || ''}`;
+  const lines = (r.lines || []).map((l) => `${l.itemId || l.spoken || '?'}:${l.q ?? ''}:${l.amount ?? ''}`).sort().join(',');
+  return [r.intent, r.customer?.id || r.customer?.status || '', lines, r.amount ?? '', r.paidMode || '', r.paid ?? '', r.via || '', r.discount ?? '', r.upiPaid ?? '', r.refund || ''].join('|');
+}
+
 // ---------- what the app missed ----------
 // Sentences it could not read, and cards the shop had to fix or cancel. Kept on the phone
 // (last 200) and sent to the server's log (/api/log), so the parser can learn them.
@@ -931,23 +940,31 @@ async function handleUtterance(text, { voice, follow = true }) {
   if (app.udhaarOffer && !app.pending && await answerUdhaarOffer(heard)) return;
   app.status = 'thinking';
   renderDock();
-  let out = null;
   const wasIdle = !app.pending;
-  // "Ask AI first" (Settings): a new sentence goes to the AI; if it can't read it, the app's own reader does.
-  if (wasIdle && app.aiFirst && aiReady() && navigator.onLine) out = await askAi(heard, app.lang);
-  if (!out) {
-    try {
-      out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang, lock: app.langMode !== 'auto' || !follow });
-    } catch (err) {
-      console.error(err);
-      out = { state: app.state, pending: null, say: t().error, lang: app.lang };
-    }
+  // The app's own reader: instant, offline, and the one that runs every follow-up answer.
+  let out;
+  try {
+    out = respond(app.state, app.pending, heard, { now: new Date(), lang: app.lang, lock: app.langMode !== 'auto' || !follow });
+  } catch (err) {
+    console.error(err);
+    out = { state: app.state, pending: null, say: t().error, lang: app.lang, notUnderstood: true };
   }
-  // The built-in reader could not read it: ask the AI (the server's key or the owner's own).
-  if (out.notUnderstood && wasIdle && aiReady() && !app.aiFirst) {
+  // A new entry is read by the AI first (online), and the rules check it:
+  //  - both read it the same: the rules' card, no AI label;
+  //  - they differ, or only the AI understood: the AI's card ("AI से समझा, जाँच लीजिए"), and
+  //    the difference is logged so the rules can learn it;
+  //  - the AI is off, slow or unsure: the rules' card.
+  // Questions the rules answered ("Sunita ka kitna?") do not wait for the AI.
+  const question = !out.notUnderstood && !out.pending && !out.saved;
+  if (wasIdle && aiReady() && navigator.onLine && !question && out.action !== 'bank_check') {
     const viaAi = await askAi(heard, out.lang || app.lang);
-    if (viaAi) out = viaAi;
-    noteMiss('not_understood', { heard, ai: Boolean(viaAi), reply: viaAi?.say || '' });
+    if (viaAi && out.notUnderstood) {
+      noteMiss('not_understood', { heard, ai: true, reply: viaAi.say || '' });
+      out = viaAi;
+    } else if (viaAi && readingOf(viaAi) !== readingOf(out)) {
+      noteMiss('disagree', { heard, rules: readingOf(out), aiRead: readingOf(viaAi) });
+      out = viaAi;
+    } else if (!viaAi && out.notUnderstood) noteMiss('not_understood', { heard, reply: out.say || '' });
   } else if (out.notUnderstood) noteMiss('not_understood', { heard, reply: out.say || '' });
   if (app.pending?.req?.heard !== out.pending?.req?.heard) app.cardEdits = null; // a new card
   if (out.action === 'bank_check') {
@@ -1101,7 +1118,7 @@ try { localStorage.removeItem('bolkhata.aiKey'); } catch { /* nothing kept */ }
 
 async function askAi(heard, lang) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5500); // Gemini 2 s + Groq 2 s + network
+  const timer = setTimeout(() => controller.abort(), 6000); // Groq 1.5 s, Gemini 2 s, OpenRouter 2.5 s
   try {
     let answer = null;
     if (app.ai) {

@@ -1,34 +1,35 @@
-// Optional AI reader on the server, for sentences the built-in parser could not read.
-// The prompt, the answer's shape and the provider calls live in public/lib/llm-core.js,
-// shared with the browser (where the owner can paste their own key in Settings).
-// Providers, tried in this order (free keys work for both):
-//   1. Google Gemini   GEMINI_API_KEY (or LLM_API_KEY), an AI Studio key; GEMINI_MODEL / LLM_MODEL
-//   2. Groq            GROQ_API_KEY; GROQ_MODEL (e.g. a Qwen model from the Groq console)
-// With no key at all the server says "key_not_set" and the app works as before.
-import { askGemini, askGroq, DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL } from './public/lib/llm-core.js';
-
-const TIMEOUT_MS = 2000; // per provider; the app waits up to 5.5 s for both
+// The AI reader on the server. The app sends every new sentence here first (when online);
+// its own rule reader cross-checks the answer and takes over when the AI is slow or down.
+// The prompt, the answer's shape and the provider calls live in public/lib/llm-core.js.
+// Providers, tried in this order; the first good answer wins (each one is a fallback):
+//   1. Groq        GROQ_API_KEY; GROQ_MODEL            (fastest)
+//   2. Gemini      GEMINI_API_KEY (or LLM_API_KEY); GEMINI_MODEL / LLM_MODEL
+//   3. OpenRouter  OPENROUTER_API_KEY; OPENROUTER_MODEL (a free model by default)
+// With no key at all the server says "key_not_set" and the app's own reader does everything.
+import { askGemini, askGroq, askOpenRouter, DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, DEFAULT_OPENROUTER_MODEL } from './public/lib/llm-core.js';
 
 const env = (...names) => names.map((n) => (process.env[n] || '').trim()).find(Boolean) || '';
-const geminiKey = () => env('GEMINI_API_KEY', 'LLM_API_KEY');
-const groqKey = () => env('GROQ_API_KEY');
 
-export function llmConfigured() {
-  return Boolean(geminiKey() || groqKey());
+// name, key, and the call; each provider gets its own time limit.
+export function providers() {
+  return [
+    ['groq', env('GROQ_API_KEY'), (text, context, o) => askGroq(text, context, { key: env('GROQ_API_KEY'), model: env('GROQ_MODEL') || DEFAULT_GROQ_MODEL, timeoutMs: 1500, ...o })],
+    ['gemini', env('GEMINI_API_KEY', 'LLM_API_KEY'), (text, context, o) => askGemini(text, context, { key: env('GEMINI_API_KEY', 'LLM_API_KEY'), model: env('GEMINI_MODEL', 'LLM_MODEL') || DEFAULT_GEMINI_MODEL, timeoutMs: 2000, ...o })],
+    ['openrouter', env('OPENROUTER_API_KEY'), (text, context, o) => askOpenRouter(text, context, { key: env('OPENROUTER_API_KEY'), model: env('OPENROUTER_MODEL') || DEFAULT_OPENROUTER_MODEL, timeoutMs: 2500, ...o })],
+  ].filter(([, key]) => key);
 }
 
-const model = () => env('GEMINI_MODEL', 'LLM_MODEL') || DEFAULT_GEMINI_MODEL;
-const groqModel = () => env('GROQ_MODEL') || DEFAULT_GROQ_MODEL;
+export function llmConfigured() {
+  return providers().length > 0;
+}
 
 // Try each provider that has a key; the first good answer wins. fetchImpl is replaceable for tests.
-export async function parseWithLlm(text, context = {}, { fetchImpl = fetch, timeoutMs = TIMEOUT_MS } = {}) {
-  const tries = [];
-  if (geminiKey()) tries.push(['gemini', () => askGemini(text, context, { key: geminiKey(), model: model(), fetchImpl, timeoutMs })]);
-  if (groqKey()) tries.push(['groq', () => askGroq(text, context, { key: groqKey(), model: groqModel(), fetchImpl, timeoutMs })]);
+export async function parseWithLlm(text, context = {}, { fetchImpl = fetch, timeoutMs, only = null } = {}) {
   let lastError = new Error('key_not_set');
-  for (const [provider, attempt] of tries) {
+  for (const [provider, , ask] of providers()) {
+    if (only && provider !== only) continue;
     try {
-      return { ...(await attempt()), provider };
+      return { ...(await ask(text, context, { fetchImpl, ...(timeoutMs ? { timeoutMs } : {}) })), provider };
     } catch (err) {
       console.error(`[llm] ${provider} failed:`, err.message);
       lastError = err;

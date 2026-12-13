@@ -65,20 +65,33 @@ test('llm.js gives up after the time limit', async () => {
   delete process.env.LLM_API_KEY;
 });
 
-test('llm.js falls back to Groq when Gemini fails, and reads JSON after Qwen thinking', async () => {
+test('llm.js asks Groq first and reads JSON after Qwen thinking; Gemini, then OpenRouter, are the fallbacks', async () => {
   process.env.GEMINI_API_KEY = 'g-key';
   process.env.GROQ_API_KEY = 'q-key';
-  const calls = [];
-  const fakeFetch = async (url, init) => {
-    calls.push(url);
-    if (url.includes('generativelanguage')) return { ok: false, status: 429, json: async () => ({}) };
+  process.env.OPENROUTER_API_KEY = 'o-key';
+  const ctx = { customers: [{ id: 'c1', name: 'Sunita' }], items: [] };
+  const answer = '{"intent":"payment","customerId":"c1","lines":[],"paid":"unknown","via":"cash","amountRupees":50}';
+  const groqThinks = async (url, init) => {
+    assert.match(url, /groq/);
     assert.equal(init.headers.authorization, 'Bearer q-key');
-    return { ok: true, json: async () => ({ choices: [{ message: { content: '<think>{maybe}</think>\n{"intent":"payment","customerId":"c1","lines":[],"paid":"unknown","via":"cash","amountRupees":50}' } }] }) };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: `<think>{maybe}</think>\n${answer}` } }] }) };
   };
-  const out = await parseWithLlm('Sunita ne pachas diye', { customers: [{ id: 'c1', name: 'Sunita' }], items: [] }, { fetchImpl: fakeFetch });
-  assert.equal(out.provider, 'groq');
-  assert.equal(out.amountRupees, 50);
-  assert.equal(calls.length, 2);
+  const first = await parseWithLlm('Sunita ne pachas diye', ctx, { fetchImpl: groqThinks });
+  assert.equal(first.provider, 'groq');
+  assert.equal(first.amountRupees, 50);
+
+  const calls = [];
+  const onlyOpenRouter = async (url, init) => {
+    calls.push(url);
+    if (!url.includes('openrouter')) return { ok: false, status: 429, json: async () => ({}) };
+    assert.equal(init.headers.authorization, 'Bearer o-key');
+    return { ok: true, json: async () => ({ choices: [{ message: { content: `Here it is: ${answer}` } }] }) };
+  };
+  const last = await parseWithLlm('Sunita ne pachas diye', ctx, { fetchImpl: onlyOpenRouter });
+  assert.equal(last.provider, 'openrouter');
+  assert.equal(last.amountRupees, 50);
+  assert.equal(calls.length, 3, 'groq, gemini, then openrouter');
   delete process.env.GEMINI_API_KEY;
   delete process.env.GROQ_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
 });
