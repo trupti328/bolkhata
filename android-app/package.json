@@ -6,7 +6,7 @@
   "scripts": {
     "refresh": "node refresh-web.mjs",
     "sync": "node refresh-web.mjs && cap sync android",
-    "test": "node --test tests/pay.test.mjs tests/panel.test.mjs"
+    "test": "node --test tests/pay.test.mjs tests/panel.test.mjs tests/ondevice.test.mjs"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "file:plugins/speech-recognition",

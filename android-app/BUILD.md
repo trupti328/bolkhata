@@ -67,6 +67,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 3. Settings → ऐप अपडेट: tap "नया वर्ज़न देखें". It says "यही सबसे नया है ✔" (or offers the update).
 4. Say a hard sentence the app cannot read. It should ask the AI (Vercel) and show
    "AI से समझा, जाँच लीजिए".
+5. Settings → सुनना: download Hindi and Marathi (हिंदी, मराठी). Android may also show its own
+   download notice. Until a language is downloaded, voice for it will not start: no audio
+   ever goes to Google's servers.
 
 ## 7. Test an update (no new APK)
 

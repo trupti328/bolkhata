@@ -33,6 +33,12 @@ var capacitorSpeechRecognition = (function (exports, core) {
         requestPermissions() {
             throw this.unimplemented('Method not implemented on web.');
         }
+        onDeviceStatus(_options) {
+            throw this.unimplemented('Method not implemented on web.');
+        }
+        downloadOnDevice(_options) {
+            throw this.unimplemented('Method not implemented on web.');
+        }
     }
     const SpeechRecognition = new SpeechRecognitionWeb();
 

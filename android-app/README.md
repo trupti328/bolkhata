@@ -6,6 +6,16 @@ The website in `../public`, wrapped as an Android app with Capacitor. It adds wh
 - **UPI payment alerts.** A notification listener (`PaymentAlertService`) reads payment app notifications, and the strip under the header (`native-web/pay/`) ticks off sales and payments said with UPI. The shopkeeper turns on notification access in Android settings.
 - **Google Drive sign-in.** Google blocks its website sign-in popup inside a WebView, so `GoogleDrivePlugin` signs in with the phone's own Google account and hands the token to `drive.js` (through `window.BolKhataNative.getGoogleToken` in `native.js`). After the first "Allow", new tokens come back without any screen.
 
+## On-device speech
+
+No audio leaves the phone. The app listens with Android's own recognizer (`createOnDeviceSpeechRecognizer`, Android 12+), never Google's online one. It needs each language's model on the phone (Android 13+ can download it; older phones may have it already). The plugin has two calls for this, and `native.js` wraps them in Chrome's on-device Web Speech API, so `voice.js` has one code path on the web and in the app:
+
+- `SpeechRecognition.available({ langs: ['hi-IN'], processLocally: true })` resolves `'available' | 'downloadable' | 'downloading' | 'unavailable'` (plugin: `onDeviceStatus({ language })`).
+- `SpeechRecognition.install({ langs, processLocally: true })` asks Android to download the models and resolves `true` if it started (plugin: `downloadOnDevice({ language })`). Android may show its own download notice.
+- `recognition.processLocally = true` makes `start()` use the phone's recognizer only. If it is missing, the error is `language-not-supported` (plugin: `on_device_unavailable`), with no fallback to online.
+
+On first open the shopkeeper downloads Hindi and Marathi in Settings → सुनना. Needs `compileSdkVersion` 33 or more (it is 36). Not tested without a phone: try it on Android 13+ with and without the models downloaded.
+
 ## Google Drive setup
 
 Google lets the app sign in only if its package name and signing key are registered as an **Android** OAuth client in the BolKhata Google Cloud project (the same project as the website's client ID). Each signing key needs its own Android client:

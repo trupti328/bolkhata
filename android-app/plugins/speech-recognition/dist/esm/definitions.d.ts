@@ -72,6 +72,26 @@ export interface SpeechRecognitionPlugin {
      */
     requestPermissions(): Promise<PermissionStatus>;
     /**
+     * Is the phone's own (offline) recognizer ready for a language? Nothing is downloaded.
+     *
+     * `installed`, `pending`, `supported` and `online` are null where Android cannot say
+     * (before Android 13).
+     *
+     * @android BolKhata
+     */
+    onDeviceStatus(options?: {
+        language?: string;
+    }): Promise<OnDeviceStatus>;
+    /**
+     * Ask Android to download the phone's own recognition model for a language
+     * (Android 13+). Android shows its own download notice.
+     *
+     * @android BolKhata
+     */
+    downloadOnDevice(options?: {
+        language?: string;
+    }): Promise<DownloadOnDeviceResult>;
+    /**
      * Called when partialResults set to true and result received.
      *
      * On Android it doesn't work if popup is true.
@@ -98,6 +118,19 @@ export interface SpeechRecognitionPlugin {
      */
     removeAllListeners(): Promise<void>;
 }
+export interface OnDeviceStatus {
+    api: number;
+    available: boolean;
+    installed: boolean | null;
+    pending: boolean | null;
+    supported: boolean | null;
+    online: boolean | null;
+    error?: string;
+}
+export interface DownloadOnDeviceResult {
+    started: boolean;
+    reason?: string;
+}
 export interface UtteranceOptions {
     /**
      * key returned from `getSupportedLanguages()`
@@ -119,4 +152,10 @@ export interface UtteranceOptions {
      * return partial results if found
      */
     partialResults?: boolean;
+    /**
+     * Listen with the phone's own recognizer only: no audio leaves the phone.
+     * Rejects with `on_device_unavailable` when it is not there (Android 12+ only).
+     * (Android only)
+     */
+    onDevice?: boolean;
 }
