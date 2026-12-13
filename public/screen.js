@@ -269,7 +269,7 @@ window.addEventListener('hashchange', () => {
 });
 // Same browser, another tab (the app): show its changes at once.
 window.addEventListener('storage', (e) => { if (e.key === STORE && view.source === 'local') { view.state = localKhata(); render({ animate: true }); } });
-setInterval(() => { if (view.source === 'drive' && !document.hidden) pullDrive(); }, 10_000);
+setInterval(() => { if (view.source === 'drive' && !document.hidden) pullDrive(); }, 3_000); // on stage, a phone entry shows in seconds
 setInterval(render, 30_000); // the day's totals roll over at midnight
 
 view.state = localKhata();

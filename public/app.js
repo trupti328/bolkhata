@@ -527,7 +527,7 @@ function listenSettingsHtml() {
     return `<div class="lang-row"><span>${esc(names[l])}</span><span class="lang-state ${esc(st || '')}">${esc(label)}</span>${btn}</div>`;
   }).join('');
   const sw = (action, on, label, hint) => `<button type="button" class="set-row" data-action="${action}" role="switch" aria-checked="${on}"><span>${esc(label)}<small>${esc(hint)}</small></span><i class="switch" aria-hidden="true"></i></button>`;
-  return `<div class="set-card rows">${sw('private-listen', privateListening(), u.privateListen, u.privateListenHint)}</div>
+  return `<div class="set-card rows">${sw('private-listen', privateListening(), u.privateListen, u.privateListenHint)}${sw('offline-only', offlineOnly(), u.offlineOnly, u.offlineOnlyHint)}</div>
     ${privateListening() ? `<div class="set-card lang-card">${rows}</div>` : ''}
     <div class="set-card rows" style="margin-top:8px">${sw('auto-listen', app.autoListen, u.autoListen, u.autoListenHint)}${app.autoListen ? sw('strict-wake', app.strictWake, u.strictWake, u.strictWakeHint) : ''}</div>`;
 }
@@ -1110,7 +1110,7 @@ function noteMiss(kind, extra = {}) {
     list.push(entry);
     localStorage.setItem(MISS_KEY, JSON.stringify(list.slice(-200)));
   } catch { /* not kept */ }
-  if ((!isNative() || API) && navigator.onLine) {
+  if ((!isNative() || API) && navigator.onLine && !offlineOnly()) {
     fetch(`${API}/api/log`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry), keepalive: true }).catch(() => {});
   }
 }
@@ -1138,22 +1138,27 @@ async function handleUtterance(text, { voice, follow = true }) {
     console.error(err);
     out = { state: app.state, pending: null, say: t().error, lang: app.lang, notUnderstood: true };
   }
-  // A new entry is read by the AI first (online), and the rules check it:
-  //  - both read it the same: the rules' card, no AI label;
-  //  - they differ, or only the AI understood: the AI's card ("AI से समझा, जाँच लीजिए"), and
-  //    the difference is logged so the rules can learn it;
-  //  - the AI is off, slow or unsure: the rules' card.
-  // Questions the rules answered ("Sunita ka kitna?") do not wait for the AI.
+  // Money is never decided by the AI over the rules:
+  //  - the rules made a ready card (who, what, how much, how paid): that card, at once. The AI
+  //    reads it in the background only to log a difference, so the rules can learn;
+  //  - the rules did not understand, or still need to ask: the AI's card, if it has one
+  //    ("AI से समझा, जाँच लीजिए"), and the miss is logged;
+  //  - the AI is off, slow or unsure: the rules' reply.
+  // Questions the rules answered ("Sunita ka kitna?") never wait for the AI.
   const question = !out.notUnderstood && !out.pending && !out.saved;
-  if (wasIdle && aiReady() && navigator.onLine && !question && out.action !== 'bank_check') {
+  const ready = out.pending?.kind === 'confirm';
+  const aiCan = wasIdle && aiReady() && navigator.onLine && !question && out.action !== 'bank_check';
+  if (aiCan && ready) {
+    const rules = readingOf(out);
+    askAi(heard, out.lang || app.lang).then((viaAi) => {
+      if (viaAi && readingOf(viaAi) !== rules) noteMiss('disagree', { heard, rules, aiRead: readingOf(viaAi), kept: 'rules' });
+    }).catch(() => {});
+  } else if (aiCan) {
     const viaAi = await askAi(heard, out.lang || app.lang);
-    if (viaAi && out.notUnderstood) {
-      noteMiss('not_understood', { heard, ai: true, reply: viaAi.say || '' });
+    if (viaAi?.pending || (viaAi && out.notUnderstood)) {
+      noteMiss(out.notUnderstood ? 'not_understood' : 'rules_asked', { heard, ai: true, reply: viaAi.say || '' });
       out = viaAi;
-    } else if (viaAi && readingOf(viaAi) !== readingOf(out)) {
-      noteMiss('disagree', { heard, rules: readingOf(out), aiRead: readingOf(viaAi) });
-      out = viaAi;
-    } else if (!viaAi && out.notUnderstood) noteMiss('not_understood', { heard, reply: out.say || '' });
+    } else if (out.notUnderstood) noteMiss('not_understood', { heard, reply: out.say || '' });
   } else if (out.notUnderstood) noteMiss('not_understood', { heard, reply: out.say || '' });
   if (app.pending?.req?.heard !== out.pending?.req?.heard) app.cardEdits = null; // a new card
   if (out.action === 'bank_check') {
@@ -1337,7 +1342,9 @@ if (!isNative() || API) {
     if (app.view === 'settings') renderView();
   }).catch(() => {});
 }
-const aiReady = () => app.ai;
+// "Nothing leaves the phone" (Settings): no AI reading, no miss log, no AI voice.
+const offlineOnly = () => recall('bolkhata.offlineOnly') === '1';
+const aiReady = () => app.ai && !offlineOnly();
 try { localStorage.removeItem('bolkhata.aiKey'); } catch { /* nothing kept */ }
 
 async function askAi(heard, lang) {
@@ -1420,7 +1427,8 @@ async function startListening({ auto = false } = {}) {
   const u = t();
   if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
   if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
-  const local = privateListening();
+  const local = privateListening() && !app.onlineOnce;
+  app.onlineOnce = false;
   const hearIn = local ? await localLang(app.lang) : app.lang;
   if (!hearIn) return;
   if (!local && !navigator.onLine) { app.notice = u.network; renderDock(); return; }
@@ -1735,7 +1743,9 @@ document.addEventListener('click', (event) => {
   else if (action === 'offer-no') answerArrivalOffer(false);
   else if (action === 'how-paid') setHowPaidTap(el.dataset.entry, el.dataset.mode);
   else if (action === 'shop-save') { const f = el.closest('.set-card'); remember('bolkhata.shopName', f.querySelector('[name=shopName]').value.trim()); remember('bolkhata.upiId', f.querySelector('[name=upiId]').value.trim()); app.reply = t().savedShop; renderView(); renderDock(); }
-  else if (action === 'listen-online') { setPrivateListening(false); Object.assign(app, { notice: '', noticeAction: null }); startListening(); }
+  // "This time" means this time: private listening stays on, so the next tap is private again.
+  else if (action === 'listen-online') { app.onlineOnce = true; Object.assign(app, { notice: '', noticeAction: null }); startListening(); }
+  else if (action === 'offline-only') { remember('bolkhata.offlineOnly', offlineOnly() ? '0' : '1'); renderView(); }
   else if (action === 'private-listen') { setPrivateListening(!privateListening()); app.speech = {}; renderView(); }
   else if (action === 'speech-install') installSpeech(el.dataset.lang).then((ok) => { app.speech[el.dataset.lang] = ok ? 'downloading' : app.speech[el.dataset.lang]; renderView(); });
   else if (action === 'auto-listen') { app.autoListen = !app.autoListen; remember('bolkhata.autoListen', app.autoListen ? '1' : '0'); if (app.autoListen) autoResume(); else stopListening(); renderView(); renderDock(); }

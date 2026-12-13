@@ -146,6 +146,7 @@ export function tokenize(text) {
   let t = String(text || '').normalize('NFC');
   t = t.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)); // ३०० -> 300
   t = t.replace(/₹\s*/g, ' rs ');
+  t = t.replace(/%/g, ' percent ');
   // Chrome splits payment-app names into two words: "फोन पे", "जी पे", "पे टीएम".
   t = t.replace(/फोन\s+पे/g, 'फोनपे').replace(/जी\s+पे/g, 'जीपे').replace(/पे\s+टी\s?एम/g, 'पेटीएम');
   t = transliterate(t).toLowerCase();

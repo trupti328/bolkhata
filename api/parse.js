@@ -6,7 +6,7 @@
 import { llmConfigured, parseWithLlm } from '../llm.js';
 import { allowedOrigin, cors } from './_origin.js';
 
-const LIMIT = 30; // tries per visitor
+const LIMIT = 200; // tries per visitor (a venue's Wi-Fi puts everyone on one address)
 const WINDOW_MS = 10 * 60 * 1000; // in 10 minutes
 const tries = new Map();
 

@@ -178,7 +178,7 @@
         if (!heard.length) { self._fail('no-speech'); return; }
         // For testing over USB (adb logcat): what was asked, what the phone heard,
         // and which language it says was spoken.
-        console.log('BolKhata heard [' + self._asked + ']: ' + heard.join(' | ') +
+        if (localStorage.getItem('bolkhata.debug') === '1') console.log('BolKhata heard [' + self._asked + ']: ' + heard.join(' | ') +
           '  {detected: ' + (res.detectedLanguage || '-') + ', confidence: ' + res.languageConfidence +
           ', switch: ' + res.languageSwitch + '}');
         // The same shape as Chrome's event: results[i][j].transcript, results[i].isFinal.

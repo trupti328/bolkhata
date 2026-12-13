@@ -79,3 +79,19 @@ test('answers while a card is open are never treated as repeats', () => {
   assert.equal(ear.hear('haan', shop, { pending }).accept, true);
   assert.equal(ear.hear('haan', shop, { pending }).accept, true);
 });
+
+// Neon's review (13 Dec): shop talk that mentions goods or money is still talk.
+const NEON_IGNORE = ['Are chawal mat lo wahan sasta hai', 'Tel bahut mehenga ho gaya', 'Arey biscuit gir gaya uthao',
+  'Beta 500 ka chhutta dena', 'Do kilo atta kitne ka padega', 'Doodh ubal gaya gas band karo', 'Namak kam hai sabzi mein',
+  'Chai patti ka dabba kahan hai', '50 rupaye ka auto laga', 'Bread expire toh nahi hui?'];
+const NEON_ACCEPT = ['Pichla galat tha hatao', 'Last entry cancel karo', '200 cash aaya', '50 rupaye ka khulla saman becha',
+  'Chhotu 20 rupaye le gaya', 'Naya grahak Raju 100 udhaar', '100 rupaye GPay aaya', 'Aaj ka gala kitna hua',
+  'Udhaar list dikhao', 'Sabse purana baaki kiska'];
+
+test('Neon: talk about goods or money is ignored', () => {
+  for (const s of NEON_IGNORE) assert.equal(hear(s).accept, false, s);
+});
+
+test('Neon: corrections, money in and khata questions are taken', () => {
+  for (const s of NEON_ACCEPT) assert.equal(hear(s).accept, true, s);
+});

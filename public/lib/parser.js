@@ -85,7 +85,7 @@ function hundredsOf(key) {
 }
 
 const UNITS = keyMap([
-  ['kg', ['kilo', 'kilos', 'kg', 'kgs', 'kilogram', 'kilograms', 'kelo', 'केजी']], ['g', ['gram', 'grams', 'gm', 'gms', 'graam']],
+  ['kg', ['kilo', 'kilos', 'kg', 'kgs', 'kilogram', 'kilograms', 'kelo', 'केजी']], ['g', ['g', 'gram', 'grams', 'gm', 'gms', 'graam', 'ग्राम']],
   ['litre', ['litre', 'liter', 'litar', 'leetar', 'ltr', 'litres', 'liters', 'l', 'lt', 'lts', 'ltrs']], ['ml', ['ml', 'mili', 'millilitre']],
   ['packet', ['packet', 'packets', 'paket', 'paiket', 'pocket', 'pakit', 'paakit', 'puda', 'pudi', 'pack']],
   ['piece', ['piece', 'pieces', 'pis', 'pcs', 'nag']], ['dozen', ['dozen', 'darjan', 'dajan', 'dazan']],
@@ -97,7 +97,7 @@ const PAID = keySet(['diye', 'diya', 'die', 'di', 'dile', 'dila', 'dili', 'dilet
 // English payment words, as Chrome's Hindi recognition writes them in Devanagari (कैश, यूपीआई,
 // क्रेडिट), are added by their sound, like the item loanwords below.
 const spoken = (devanagari) => tokenize(devanagari).map((t) => t.key);
-const UDHAAR = new Set([...keySet(['क्रेडिट', 'udhaar', 'udhar', 'udhaari', 'udhari', 'khata', 'khate', 'khaate', 'credit', 'account', 'baaki', 'baki', 'bakaya']), ...spoken('क्रेडिट')]);
+const UDHAAR = new Set([...keySet(['क्रेडिट', 'उधारीत', 'उधारीवर', 'udhaarit', 'udharit', 'udhariwar', 'udhaarivar', 'udhaar', 'udhar', 'udhaari', 'udhari', 'khata', 'khate', 'khaate', 'credit', 'account', 'baaki', 'baki', 'bakaya']), ...spoken('क्रेडिट')]);
 const LATER = keySet(['nantar', 'baad', 'baadmein', 'later']);
 const CASH = new Set([...keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda', 'कैश', 'कॅश']), ...spoken('कैश कॅश')]);
 // Paid by phone: "UPI se", "GPay kiya", "PhonePe pe". Paid in full, and never a supplier name.
@@ -138,6 +138,10 @@ const PROFIT = keySet(['profit', 'munafa', 'munaafa', 'fayda', 'faayda', 'nafa',
 const RETURN = keySet(['wapas', 'vapas', 'waapas', 'vaapas', 'wapis', 'vapis', 'return', 'returned', 'returns', 'lautaya', 'lautai', 'lautaye', 'parat', 'parta', 'रिटर्न']);
 const DISCOUNT = keySet(['discount', 'chhoot', 'chhut', 'chut', 'choot', 'concession', 'डिस्काउंट', 'soot', 'suut', 'sut', 'सूट']);
 const LESS = keySet(['kam', 'kami', 'कमी', 'less']);
+const INSTEAD = keySet(['instead', 'aivaji', 'ऐवजी', 'badle', 'badley', 'बदले', 'jagah', 'जगह']);
+// "20 rupaye chhod diye": a discount only with an amount ("chhodo" alone means "leave it").
+const LET_GO = keySet(['chhod', 'chod', 'chhoda', 'choda', 'chhode', 'chode', 'chhodi', 'chodi', 'सोडले', 'sodle', 'sodla']);
+const PERCENT = keySet(['percent', 'pct', 'pratishat', 'takke', 'taka', 'टक्के', 'प्रतिशत', 'परसेंट']);
 // Money handed back for returned goods: "paise wapas diye", "refund".
 const REFUND = keySet(['refund', 'refunded']);
 const PARTICLE = keySet(['se', 'pe', 'par', 'mein', 'me', 'ne', 'ka', 'ki', 'ke', 'by', 'via', 'through']);
@@ -460,7 +464,8 @@ function tag(tokens, lex) {
   }
 
   tokens.forEach((t, i) => {
-    if (!tags[i] && UNITS.has(t.key)) tags[i] = { type: 'unit', unit: UNITS.get(t.key) };
+    if (!tags[i] && PERCENT.has(t.key)) tags[i] = { type: 'percent' };
+    else if (!tags[i] && UNITS.has(t.key)) tags[i] = { type: 'unit', unit: UNITS.get(t.key) };
     else if (!tags[i] && MONEY.has(t.key)) tags[i] = { type: 'money' };
   });
 
@@ -965,14 +970,20 @@ function detectLang(text, keys) {
 function readDiscount(tokens, tags) {
   for (let d = 0; d < tokens.length; d += 1) {
     const word = DISCOUNT.has(tokens[d].key);
-    if (!word && !LESS.has(tokens[d].key)) continue;
+    const letGo = LET_GO.has(tokens[d].key);
+    if (!word && !letGo && !LESS.has(tokens[d].key)) continue;
     let j = d - 1;
     while (j >= 0 && CONNECT.has(tokens[j].key)) j -= 1;
+    // "10 percent discount": a share of the bill, worked out once the bill is known.
+    const percent = j >= 0 && tags[j]?.type === 'percent';
+    if (percent) j -= 1;
     if (j >= 0 && tags[j]?.type === 'money') j -= 1;
     const left = j >= 0 && tags[j]?.type === 'num' && tags[j].span.end - 1 === j ? tags[j].span : null;
     const right = word && tags[d + 1]?.type === 'num' && tags[d + 1].span.start === d + 1 ? tags[d + 1].span : null;
     const span = left || right;
+    if (percent && left && left.value > 0 && left.value < 100) return { paise: null, percent: left.value, span: left };
     if (span) return { paise: span.value > 0 ? Math.round(span.value * 100) : null, span };
+    if (letGo) continue;
     if (word) return { paise: null, span: null };
   }
   return null;
@@ -1035,6 +1046,7 @@ export function parseUtterance(text, state) {
   const change = findChange(tokens, tags, anyMoney, note);
   const disc = readDiscount(tokens, tags);
   if (disc?.paise > 0) result.discount = disc.paise;
+  if (disc?.percent) { result.discountPercent = disc.percent; result.discountMode = 'percent'; }
   // 0a. What a shopkeeper says besides sales and payments. None of these writes money.
   // Names a customer for the sentence: a known one, a new one, or "who?" is asked later.
   const namedIntent = (intent) => {
@@ -1131,8 +1143,19 @@ export function parseUtterance(text, state) {
 
   // 1. Fix the last entry: "pichla galat hai, teen kilo tha" / "last wala cancel karo".
   const lastPeriod = tokens.some((t, i) => CORRECTION.has(t.key) && TIME_SPAN.has(tokens[i + 1]?.key));
-  if (has(CORRECTION) && !lastPeriod && (!hasItems || has(PAST)) && !(has(QUESTION) && has(BALANCE))) {
+  // "...make it 3 kg instead of 2", "2 ki jagah 3": a replacement of the last entry, never a new sale.
+  const instead = has(INSTEAD) || tokens.some((t, i) => t.key === phoneticKey('jagah') && ['ki', 'ke'].map(phoneticKey).includes(tokens[i - 1]?.key));
+  if (has(CORRECTION) && !lastPeriod && (!hasItems || has(PAST) || instead) && !(has(QUESTION) && has(BALANCE))) {
     const consumed = new Set();
+    // The old number in "instead of 2" / "2 ki jagah" is what was wrong: never the new value.
+    // English "instead of 2" has the old number after; "2 ki jagah", "2 ऐवजी", "2 ke badle" before.
+    tokens.forEach((t, i) => {
+      if (!INSTEAD.has(t.key)) return;
+      const after = t.key === phoneticKey('instead');
+      for (const k of after ? [i + 1, i + 2] : [i - 1, i - 2]) {
+        if (tags[k]?.type === 'num') { consumed.add(tags[k].span); break; }
+      }
+    });
     const lines = readLines(tokens, tags, state, consumed, { allowByAmount: false });
     const money = readMoney(tokens, tags, consumed);
     // "sab hata do": everything is more than the last entry. Never delete one entry for it.
@@ -1350,7 +1373,7 @@ export function parseUtterance(text, state) {
         if (upi > 0 && cash > 0) { result.paidMode = 'amount'; result.paid = upi + cash; result.upiPaid = upi; }
         else if (upi > 0) { result.paidMode = 'all'; result.upiPaid = upi; }
         else { result.paidMode = 'all'; result.cashPaid = cash; }
-        if (disc && disc.paise == null) result.discountMode = 'ask';
+        if (disc && disc.paise == null && !disc.percent) result.discountMode = 'ask';
         if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
         if (lines.some((l) => l.itemId === null)) result.missing.push('item');
         if (lines.some((l) => l.itemId !== null && l.q === null && l.amount === null)) result.missing.push('quantity');
@@ -1370,7 +1393,7 @@ export function parseUtterance(text, state) {
     // "chhoot de di, 40 hi liye": a discount with no amount and one number: they took only that much.
     const toPaid = disc && disc.paise == null && left.length === 1;
     const paidMoney = fractionPaid ? null : paidSaid || left.find((m) => m.marked && m.role !== 'owed') || (left.length === 1 && left[0].role !== 'owed' && (live(UDHAAR) || has(PAID) || toPaid) ? left[0] : null);
-    if (disc && disc.paise == null) result.discountMode = toPaid && paidMoney ? 'toPaid' : 'ask';
+    if (disc && disc.paise == null && !disc.percent) result.discountMode = toPaid && paidMoney ? 'toPaid' : 'ask';
     if (fractionPaid) {
       result.paidMode = null;
     } else if (paidMoney) {
