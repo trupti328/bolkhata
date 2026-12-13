@@ -100,6 +100,8 @@ const CASH = new Set([...keySet(['cash', 'nagad', 'nakad', 'rokh', 'rokda', 'क
 // Paid by phone: "UPI se", "GPay kiya", "PhonePe pe". Paid in full, and never a supplier name.
 const UPI = new Set([...keySet(['upi', 'yupi', 'gpay', 'googlepay', 'google', 'phonepe', 'paytm', 'bhim', 'online', 'qr', 'scan', 'scanner',
   'यूपीआई', 'जीपे', 'गूगल', 'फोनपे', 'पेटीएम', 'भीम', 'ऑनलाइन', 'क्यूआर', 'स्कैन']), ...spoken('यूपीआई यूपीआय ऑनलाइन जीपे गूगल फोनपे पेटीएम')]);
+// Paid by card: "card se", "कार्ड से". Paid in full; never checked against the bank like UPI.
+const CARD = keySet(['card', 'kard', 'कार्ड', 'swipe', 'debit']);
 // Payment apps named when money is announced: "Paytm se 120 aaye".
 const PAY_APPS = keySet(['paytm', 'phonepe', 'gpay', 'googlepay', 'bhim', 'upi', 'पेटीएम', 'फोनपे', 'जीपे', 'भीम', 'यूपीआई']);
 const ALL = keySet(['sab', 'sara', 'saara', 'saare', 'pura', 'poora', 'pure', 'poore', 'purna', 'sagla', 'sagle', 'full', 'all', 'everything', 'whole', 'entire']);
@@ -586,7 +588,7 @@ function isVocabulary(token, tag) {
     || NO.has(k) || CORRECTION.has(k) || CASH.has(k) || ALL.has(k) || LATER.has(k) || CONNECT.has(k) || UNITS.has(k) || /\d/.test(k)
     || STOCK_WORDS.has(k) || STOCK_LEFT.has(k) || SHOW.has(k) || PRICE.has(k) || PEOPLE.has(k) || EVERYONE.has(k) || NAMES.has(k) || WHO.has(k)
     // "20 PhonePe se", "20 UPI baaki cash", "10 discount": how it was paid, never a new item.
-    || UPI.has(k) || DISCOUNT.has(k) || LESS.has(k);
+    || UPI.has(k) || CARD.has(k) || DISCOUNT.has(k) || LESS.has(k);
 }
 
 // The Devanagari word the shopkeeper actually said for a name we only have in
@@ -1163,6 +1165,7 @@ export function parseUtterance(text, state) {
     result.intent = 'sale';
     result.lines = lines;
     if (live(UPI)) result.via = 'upi';
+    else if (live(CARD)) result.via = 'card';
     const money = readMoney(tokens, tags, consumed);
     // Amounts that price the goods are never money paid. The read-back shows the total
     // before anything is saved, so a wrong guess here is caught at the card.
@@ -1261,7 +1264,7 @@ export function parseUtterance(text, state) {
     } else if (live(LATER) || live(UDHAAR) || (keys.has('kuch') && has(NEG) && has(PAID)) || (has(WHEN_LATER) && has(WILL_PAY))) {
       result.paidMode = 'none';
       result.paid = 0;
-    } else if (live(CASH) || live(UPI) || (has(PAISE) && has(PAID)) || (has(ALL) && has(PAID))) {
+    } else if (live(CASH) || live(UPI) || live(CARD) || (has(PAISE) && has(PAID)) || (has(ALL) && has(PAID))) {
       result.paidMode = 'all';
     }
     if (result.customer?.status === 'ambiguous') result.missing.push('customer_choice');
@@ -1298,6 +1301,7 @@ export function parseUtterance(text, state) {
   if (result.customer && (money.length || has(PAID))) {
     result.intent = 'payment';
     if (has(UPI)) result.via = 'upi';
+    else if (has(CARD)) result.via = 'card';
     // "aadhe paise diye" is half of what is owed, never 50 paise: ask how much instead.
     const pick = money.find((m) => m.marked && !(m.span.word && m.span.value < 1)) || money.find((m) => !(m.span.word && m.span.value < 1));
     const given = pick ? pick.paise - (change ? change.paise : 0) : 0;
@@ -1310,6 +1314,7 @@ export function parseUtterance(text, state) {
   if (money.some((m) => m.marked) && has(PAID)) {
     result.intent = 'payment';
     if (has(UPI)) result.via = 'upi';
+    else if (has(CARD)) result.via = 'card';
     result.amount = money.find((m) => m.marked).paise;
     result.missing.push('customer');
     return result;
@@ -1364,7 +1369,7 @@ export function parseAmountAnswer(text) {
   }
   if (pick) return Math.round(pick.value * 100);
   if ([...keys].some((k) => ['kuch', 'nahi', 'nahin', 'zero', 'shunya', 'kahi', 'nothing'].map(phoneticKey).includes(k)) || [...keys].some((k) => UDHAAR.has(k) || LATER.has(k))) return 0;
-  if ([...keys].some((k) => ALL.has(k) || CASH.has(k))) return 'all';
+  if ([...keys].some((k) => ALL.has(k) || CASH.has(k) || CARD.has(k))) return 'all';
   return null;
 }
 
@@ -1374,6 +1379,7 @@ export function paidWords(text) {
   const tokens = tokenize(text);
   const live = (set) => tokens.some((t, i) => set.has(t.key) && !ruledOut(tokens, i));
   if (live(UPI)) return { mode: 'all', via: 'upi' };
+  if (live(CARD)) return { mode: 'all', via: 'card' };
   if (live(CASH)) return { mode: 'all', via: null };
   if (live(UDHAAR) || live(LATER)) return { mode: 'none', via: null };
   return { mode: null, via: null };

@@ -24,9 +24,8 @@ import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
-import { askGemini, askGroq } from './lib/llm-core.js';
 import { startTour } from './tour.js';
-import { startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
+import { SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
 
 const STORE = 'bolkhata.v1';
 const fresh = freshness(); // which entries are new since the last draw
@@ -364,6 +363,7 @@ function entryHtml({ entry: e, reversed }) {
     if (e.paid && e.udhaar) badges += `<span class="badge green">${u.paid} ${rupee(e.paid)}</span>`;
     if (e.udhaar) badges += `<span class="badge red">${u.udhaar} ${rupee(e.udhaar)}</span>`;
     if (e.discount) badges += `<span class="badge">${u.discount} ${rupee(e.discount)}</span>`;
+    if (e.paid && e.via !== 'upi') badges += `<span class="badge">${esc(e.via === 'card' ? u.payCard : u.payCash)}</span>`;
     if (e.upiPaid != null && e.upiPaid < e.paid) badges += `<span class="badge">UPI ${rupee(e.upiPaid)} + ${u.cashShort} ${rupee(e.paid - e.upiPaid)}</span>`;
   } else if (e.type === 'return') {
     amount = `−${rupee(e.amount)}`;
@@ -374,6 +374,7 @@ function entryHtml({ entry: e, reversed }) {
     amount = `+${rupee(e.amount)}`;
     tone = 'jama';
     label = u.payment;
+    if (e.via !== 'upi') badges += `<span class="badge">${esc(e.via === 'card' ? u.payCard : u.payCash)}</span>`;
   } else if (e.type === 'opening_balance') {
     amount = rupee(e.amount);
     tone = 'naam';
@@ -452,26 +453,14 @@ function homeView() {
     ${empty ? '' : `<button type="button" class="tour-link" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>`}`;
 }
 
-// The laptop screen lives on the public site, wherever this app was opened from
-// (the Android app runs from its own local address, so it always points there).
-const SITE = 'https://trupti328.github.io/bolkhata/';
-const screenUrl = () => (location.hostname.endsWith('github.io') ? new URL('screen.html', location.href).href : `${SITE}screen.html`);
-
 function aiSettingsHtml() {
   const u = t();
-  const key = recall(AI_KEY) || '';
-  const state = app.aiCheck === 'checking' ? ['busy', u.sAiChecking] : app.aiCheck === 'bad' ? ['warn', u.sAiBad]
-    : key ? ['on', u.sAiOn] : app.ai ? ['on', u.sAiServer] : ['off', u.sAiOff];
-  // The AI runs on the server (Vercel, key kept there): nothing to paste, just say it is on.
-  if (app.ai && !key) {
+  // The AI runs on the server (Vercel), with the key kept there. Nothing to paste on the phone.
+  if (app.ai) {
     return `<div class="set-card"><p class="drive-state on"><i></i>${esc(u.sAiOn)}</p><p class="set-hint">${esc(u.sAiBuiltIn)}</p></div>
     <div class="set-card rows" style="margin-top:8px"><button type="button" class="set-row" data-action="ai-first" role="switch" aria-checked="${app.aiFirst}"><span>${esc(u.sAiFirst)}</span><i class="switch" aria-hidden="true"></i></button></div>`;
   }
-  return `<div class="set-card"><p class="drive-state ${state[0]}"><i></i>${esc(state[1])}</p><p class="set-hint">${esc(u.sAiHint)}</p>
-    ${key ? `<div class="set-actions"><span class="key-mask">${esc(key.slice(0, 4))}••••${esc(key.slice(-4))}</span><button type="button" class="set-link" data-action="ai-remove">${esc(u.sAiRemove)}</button></div>`
-      : `<form class="key-form" id="aiKeyForm" autocomplete="off"><input name="key" type="password" placeholder="${esc(u.sAiKey)}" aria-label="${esc(u.sAiKey)}" spellcheck="false"><button type="submit" class="set-btn primary">${esc(u.sAiSave)}</button></form>`}
-  </div>
-  ${key || app.ai ? `<div class="set-card rows" style="margin-top:8px"><button type="button" class="set-row" data-action="ai-first" role="switch" aria-checked="${app.aiFirst}"><span>${esc(u.sAiFirst)}</span><i class="switch" aria-hidden="true"></i></button></div>` : ''}`;
+  return `<div class="set-card"><p class="drive-state off"><i></i>${esc(u.sAiOff)}</p><p class="set-hint">${esc(u.sAiNoServer)}</p></div>`;
 }
 
 // Running as the installed app (home-screen icon), not in a browser tab.
@@ -733,6 +722,14 @@ function applyTypedName(value) {
   if (c?.status === 'matched') $('cardCustomer').value = c.id;
 }
 
+// Cash / UPI / card, as three chips on the card.
+function payHowHtml(req) {
+  const u = t();
+  const now = req.via === 'upi' || req.upiPaid ? 'upi' : req.via === 'card' ? 'card' : 'cash';
+  const chip = (v, label) => `<button type="button" role="radio" data-action="pay-how" data-via="${v}" aria-checked="${now === v}">${esc(label)}</button>`;
+  return `<div class="pay-how"><span class="set-label">${esc(u.payHow)}</span><div class="seg" role="radiogroup" aria-label="${esc(u.payHow)}">${chip('cash', u.payCash)}${chip('upi', 'UPI')}${chip('card', u.payCard)}</div></div>`;
+}
+
 function renderSheet() {
   const sheet = $('sheet');
   let p = app.pending;
@@ -797,6 +794,8 @@ function renderSheet() {
         <button type="button" class="quick" data-action="paid-all">${u.allPaid}</button>
         <button type="button" class="quick" data-action="paid-none">${u.allUdhaar}</button>
       </div>`;
+    // How it was paid: set from what was said, one tap to fix. Card and cash are never chased in the bank.
+    if (!d || d.paid > 0) html += payHowHtml(req);
     // Split payment: how much of it came by UPI (the rest was cash); a discount off the bill.
     if (req.upiPaid != null) html += `<div class="field"><label for="cardUpi">${u.upiPart} (₹)</label><input id="cardUpi" type="number" inputmode="decimal" min="0" data-field="upiPaid" value="${req.upiPaid / 100}"></div>`;
     html += req.discount != null
@@ -807,6 +806,7 @@ function renderSheet() {
     const pick = (mode, label) => `<button type="button" class="quick" data-action="refund-${mode}" aria-pressed="${req.refund === mode}">${esc(label)}</button>`;
     html += `<div class="refund-row">${req.customer ? pick('udhaar', u.refundUdhaar) : ''}${pick('cash', u.refundCash)}</div>`;
   }
+  if (req.intent === 'payment') html += payHowHtml(req);
   if (req.intent === 'payment' || req.intent === 'udhaar_add') {
     html += `<div class="field"><label for="cardAmount">${u.amount} (₹)</label><input id="cardAmount" type="number" inputmode="decimal" min="0" data-field="amount" value="${req.amount != null ? req.amount / 100 : ''}"></div>`;
   }
@@ -1080,33 +1080,28 @@ window.BolKhata = {
 
 // ---------- AI fallback (server.js + llm.js, only with LLM_API_KEY) ----------
 
+// Where /api lives: this site on the web; the Vercel address inside the Android app.
+// The AI key stays on that server (Vercel environment variables), never on the phone.
+const API = isNative() ? SITE.replace(/\/$/, '') : '';
 app.ai = false;
-fetch('/api/health').then((r) => (r.ok ? r.json() : null)).then((h) => { app.ai = Boolean(h?.llm); }).catch(() => {});
-
-const AI_KEY = 'bolkhata.aiKey';
-// A key the shop pasted in Settings (for copies with no AI server, like GitHub Pages).
-const aiKey = () => recall(AI_KEY);
-const aiReady = () => app.ai || Boolean(aiKey());
-// Groq keys start with gsk_; anything else is taken as a Gemini (AI Studio) key.
-function askOwnKey(text, context, timeoutMs = 4500) {
-  const key = aiKey();
-  return key.startsWith('gsk_') ? askGroq(text, context, { key, timeoutMs }) : askGemini(text, context, { key, timeoutMs });
+if (!isNative() || API) {
+  fetch(`${API}/api/health`).then((r) => (r.ok ? r.json() : null)).then((h) => { app.ai = Boolean(h?.llm); if (app.view === 'settings') renderView(); }).catch(() => {});
 }
+const aiReady = () => app.ai;
+try { localStorage.removeItem('bolkhata.aiKey'); } catch { /* nothing kept */ }
 
 async function askAi(heard, lang) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5500); // Gemini 2 s + Groq 2 s + network
   try {
-    let answer;
+    let answer = null;
     if (app.ai) {
-      const res = await fetch('/api/parse', {
+      const res = await fetch(`${API}/api/parse`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({ text: heard, context: aiContext(app.state) }),
       });
       const body = await res.json();
       answer = body?.ok ? body.result : null;
-    } else {
-      answer = await askOwnKey(heard, aiContext(app.state));
     }
     const p = answer ? fromAi(answer, app.state, lang) : null;
     if (!p) return null;
@@ -1358,6 +1353,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'drive-off') disconnectDrive();
   else if (action === 'edit-entry') editEntry(el.dataset.entry);
   else if (action === 'upi-got') markUpiReceived(el.dataset.entry);
+  else if (action === 'pay-how') editCard((req) => { const v = el.dataset.via; req.via = v === 'cash' ? null : v; if (v !== 'upi') req.upiPaid = null; });
   else if (action === 'voice-rate') { setVoiceRate(Number(el.dataset.rate)); renderView(); }
   else if (action === 'voice-test') { stopSpeaking(); speak(t().voiceSample, app.lang); }
   else if (action === 'add-discount') editCard((req) => { req.discount = req.discount ?? 0; });
@@ -1374,12 +1370,6 @@ document.addEventListener('click', (event) => {
   } else if (action === 'ai-first') {
     app.aiFirst = !app.aiFirst;
     remember('bolkhata.aiFirst', app.aiFirst ? '1' : '0');
-    renderView();
-  } else if (action === 'ai-remove') {
-    try { localStorage.removeItem(AI_KEY); } catch { /* nothing kept */ }
-    app.aiFirst = false;
-    remember('bolkhata.aiFirst', '0');
-    app.aiCheck = null;
     renderView();
   }
   else if (action === 'toggle-sound') {
@@ -1573,26 +1563,6 @@ function removeEntry(id) {
   Object.assign(app, { reply: t().removeThis(summarise(app.state, e, app.lang)), heard: '', notice: '' });
   render();
 }
-
-// The owner's own AI key: checked once with a tiny request, then kept on this phone only.
-document.addEventListener('submit', async (event) => {
-  if (event.target.id !== 'aiKeyForm') return;
-  event.preventDefault();
-  const key = event.target.elements.key.value.trim();
-  if (!key) return;
-  app.aiCheck = 'checking';
-  renderView();
-  const before = recall(AI_KEY);
-  remember(AI_KEY, key);
-  try {
-    await askOwnKey('Sunita ne 50 rupaye diye', aiContext(app.state), 8000);
-    app.aiCheck = null;
-  } catch {
-    if (before) remember(AI_KEY, before); else { try { localStorage.removeItem(AI_KEY); } catch { /* nothing kept */ } }
-    app.aiCheck = 'bad';
-  }
-  renderView();
-});
 
 $('mic').addEventListener('click', () => {
   if (app.listening) {

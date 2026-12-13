@@ -58,6 +58,17 @@ export function respond(state, pending, text, { now = new Date(), lang = 'hi', l
       || (fresh.intent === 'return' && pending.req.intent !== 'return');
     if (fresher) return respond(state, null, heard, { now, lang, lock });
   }
+  // "कितने पैसे दिए?" answered with a whole new entry for someone else ("Meena ne 3 biscuit
+  // liye, 20 PhonePe se"): that is a new sentence; never read its numbers as this answer.
+  if (pending.req && ['ask', 'confirm'].includes(pending.kind)) {
+    const fresh = parseUtterance(heard, state);
+    const other = fresh.customer?.status === 'matched' && pending.req.customer?.status === 'matched' && fresh.customer.id !== pending.req.customer.id;
+    // A fix starts with "nahi"/"actually" ("nahi nahi Ramesh Yadav ne, aadha kilo"): that stays a fix.
+    const fixing = /^\s*(nahi|nahin|nai|nahi\.|no|nako|actually|नहीं|नही|नाही|नको)\b/i.test(heard) || /^\s*(नहीं|नही|नाही|नको)/.test(heard);
+    const named = fresh.lines.some((l) => l.itemId || l.spoken) || (fresh.intent === 'payment' && fresh.amount != null);
+    const whole = ['sale', 'return', 'payment', 'udhaar_add'].includes(fresh.intent) && named;
+    if (other && whole && !fixing) return respond(state, null, heard, { now, lang, lock });
+  }
   const R = replies(pending.req.lang);
   const out = tokenize(heard).some((t) => CANCEL.has(t.key))
     ? result(state, null, R.cancelled, { cancelled: true })
@@ -575,7 +586,7 @@ function answer(state, pending, heard, now) {
     if (fixed.req) next = fixed.req;
   } else if (slot === 'paid') {
     const a = parseAmountAnswer(heard);
-    if (a === 'all') next = { ...req, paidMode: 'all' };
+    if (a === 'all') next = { ...req, paidMode: 'all', via: paidWords(heard).via ?? req.via };
     else if (a === 0) next = { ...req, paidMode: 'none', paid: 0 };
     else if (typeof a === 'number') next = { ...req, paidMode: 'amount', paid: a };
   } else if (slot === 'discount') {

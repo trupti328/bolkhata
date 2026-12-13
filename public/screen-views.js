@@ -89,7 +89,8 @@ function rowHtml(s, x, truth, lang, u, { compact = false } = {}) {
   const paid = e.type === 'sale' ? e.paid : e.type === 'payment' ? e.amount : 0;
   const paidCell = unseen ? '<span class="dash">—</span>' : paid ? rupee(paid) : '';
   const upi = st ? `<span class="tag ${st.status}">${{ confirmed: '✔', double: '✔✔', waiting: '⏳', missing: '✖' }[st.status]}</span>`
-    : e.type === 'upi_in' && truth.unmatched.some((m) => m.id === e.id) ? '<span class="tag waiting">?</span>' : '';
+    : e.type === 'upi_in' && truth.unmatched.some((m) => m.id === e.id) ? '<span class="tag waiting">?</span>'
+    : e.via === 'card' ? `<span class="tag">${esc(lang === 'en' ? 'Card' : 'कार्ड')}</span>` : '';
   const removed = x.reversed ? ` <span class="tag">${esc(u.reversed)}</span>` : '';
   if (compact) {
     // One customer's history: no name column, what was said sits under the goods.
@@ -132,9 +133,9 @@ export function khataView(s, truth, lang, f, now = new Date()) {
     if (reversed) continue;
     const st = truth.rows.get(e.id);
     const upiPart = (amount) => { if (st && (st.status === 'waiting' || st.status === 'missing')) sum.upiStuck += amount; else sum.upi += amount; };
-    if (e.type === 'sale') { sum.sales += e.total; sum.udhaar += e.udhaar; const upi = L.upiOf(e); if (upi) upiPart(upi); sum.cash += e.paid - upi; }
+    if (e.type === 'sale') { sum.sales += e.total; sum.udhaar += e.udhaar; const upi = L.upiOf(e); if (upi) upiPart(upi); sum.cash += e.paid - upi - (e.via === 'card' ? e.paid : 0); }
     if (e.type === 'return') { sum.sales -= e.amount; if (e.refund === 'cash') sum.cash -= e.amount; else sum.udhaar -= e.amount; }
-    if (e.type === 'payment') { sum.paid += e.amount; if (e.via === 'upi') upiPart(e.amount); else sum.cash += e.amount; }
+    if (e.type === 'payment') { sum.paid += e.amount; if (e.via === 'upi') upiPart(e.amount); else if (e.via !== 'card') sum.cash += e.amount; }
     if (e.type === 'opening_balance') sum.udhaar += e.amount;
   }
   const chips = (group, values, current) => Object.entries(values).map(([k, label]) =>

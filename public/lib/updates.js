@@ -9,8 +9,9 @@
 // Without a plugin each part quietly does less; nothing breaks.
 
 import { VERSION } from '../version.js';
+import { SITE } from './site-config.js';
 
-export const SITE = 'https://trupti328.github.io/bolkhata/';
+export { SITE };
 const plugins = () => globalThis.Capacitor?.Plugins || {};
 export const isNative = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
 
@@ -25,6 +26,7 @@ export function startedOk() {
 // than anything published from main).
 export async function newerVersion(fetchImpl = fetch) {
   if (!VERSION.commit && !isNative()) return null;
+  if (isNative() && !SITE) return null; // no web address to ask
   const res = await fetchImpl(isNative() ? `${SITE}update.json` : './update.json', { cache: 'no-store' });
   if (!res.ok) return null;
   const info = await res.json();
@@ -72,7 +74,7 @@ export const NOTE = { update: 1, evening: 2 };
 export async function notify(id, title, body) {
   if (!notesOn()) return false;
   if (local()) {
-    await local().schedule({ notifications: [{ id, title, body, smallIcon: 'ic_stat_icon_config_sample' }] }).catch(() => {});
+    await local().schedule({ notifications: [{ id, title, body }] }).catch(() => {});
     return true;
   }
   const reg = await navigator.serviceWorker?.ready;

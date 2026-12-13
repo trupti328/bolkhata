@@ -421,6 +421,8 @@ body[data-view="settings"] .dock { display: none; }
 .totals small { font-size: 11px; color: var(--muted); }
 .refund-row { display: flex; gap: 8px; margin: 2px 0 8px; }
 .refund-row .quick[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.pay-how { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.pay-how .set-label { margin: 0; }
 /* On a laptop the phone app shows a link to the full khata; on a phone it stays hidden. */
 .big-screen { display: none; margin-right: 6px; padding: 0 12px; min-height: 36px; align-items: center; border: 1px solid var(--line); border-radius: 10px; color: var(--brand); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 @media (min-width: 1000px) and (hover: hover) { .big-screen { display: inline-flex; } }
