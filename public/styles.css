@@ -535,3 +535,9 @@ body[data-view="onboard"]:not(.ob-with-dock) .dock { display: none; }
 .alert-row time { flex: none; font-size: 12px; color: var(--muted); }
 .alert-row.high { background: var(--out-bg); border-left-color: var(--out); color: #7f1d1d; font-weight: 500; }
 .alert-row.warn { background: var(--wait-bg); border-left-color: var(--wait); }
+/* The demo shop: a bar on Home to start the shopkeeper's own shop. */
+.demo-bar { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--brand); border-radius: var(--r); background: var(--brand-soft); }
+.demo-bar p { margin: 0 0 10px; font-size: 14px; color: var(--ink); }
+/* A status line on a setup screen (Drive connected, or could not connect). */
+.ob-note { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r); background: var(--brand-soft); font-size: 14px; color: var(--ink); }
+.ob-note.bad { background: #fef2f2; color: #991b1b; }

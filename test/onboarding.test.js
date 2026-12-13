@@ -10,6 +10,7 @@ import {
   shouldOnboard,
   hasSkipFlag,
   readSetupProgress,
+  SETUP_LAST,
   addCustomerWithOpening,
   firstSaleExample,
 } from '../public/lib/onboarding.js';
@@ -162,6 +163,10 @@ test('setup progress resumes only from a valid saved step, and skip flags are ho
   assert.equal(readSetupProgress(null), null);
   assert.equal(readSetupProgress(''), null);
   assert.equal(readSetupProgress('not json'), null);
+  // The last screen (the first sale) can be resumed; one past it cannot.
+  assert.deepEqual(readSetupProgress(JSON.stringify({ step: SETUP_LAST, firstCustomerId: null })), { step: SETUP_LAST, firstCustomerId: null });
+  assert.equal(readSetupProgress(JSON.stringify({ step: SETUP_LAST + 1 })), null);
+  assert.equal(readSetupProgress(JSON.stringify({ step: -1 })), null);
   assert.equal(readSetupProgress(JSON.stringify({ step: 9 })), null);
   assert.equal(readSetupProgress(JSON.stringify({ step: '2' })), null);
   assert.equal(hasSkipFlag('?demo'), true);
