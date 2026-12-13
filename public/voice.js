@@ -19,7 +19,15 @@ export const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis'
 //   recognition.processLocally = true                             -> recognise on the device only
 // (The Android app's native.js provides the same shape over Android's on-device recognizer.)
 const PRIVATE_KEY = 'bolkhata.privateListening';
-export const privateListening = () => { try { return localStorage.getItem(PRIVATE_KEY) !== '0'; } catch { return true; } };
+// On by default only where it can work: the Android app, or a browser with on-device recognition.
+// Elsewhere (older Chrome on Android) the mic would just refuse, so it starts off there.
+export const privateListening = () => {
+  try {
+    const v = localStorage.getItem(PRIVATE_KEY);
+    if (v !== null) return v !== '0';
+  } catch { /* fall through */ }
+  return Boolean(globalThis.Capacitor?.isNativePlatform?.() || globalThis.BolKhataNative || (Recognition && typeof Recognition.available === 'function'));
+};
 export function setPrivateListening(on) { try { localStorage.setItem(PRIVATE_KEY, on ? '1' : '0'); } catch { /* not kept */ } }
 export const localLocale = (lang) => LOCALE[lang] || 'hi-IN';
 
@@ -186,7 +194,7 @@ async function speakOnline(text, lang) {
 export async function speak(text, lang) {
   const offline = (() => { try { return localStorage.getItem('bolkhata.offlineOnly') === '1'; } catch { return false; } })();
   // The natural AI voice is the default when the server has one; a phone voice the owner picked wins.
-  const choice = voiceChoice(lang) || (speakUrl ? AI_VOICE : '');
+  const choice = voiceChoice(lang);
   if (text && !offline && choice === AI_VOICE && speakUrl && navigator.onLine && await speakOnline(text, lang)) return true;
   return speakOnDevice(text, lang);
 }

@@ -173,6 +173,7 @@ function mount() {
 function render() {
   const el = mount();
   if (!el) return;
+  el.hidden = Boolean(document.body?.classList?.contains?.('in-setup')); // not over the setup screens
   const next = html();
   if (next === lastHtml) return; // unchanged: keep the buttons under the finger
   lastHtml = next;
@@ -218,10 +219,33 @@ async function onClick(ev) {
   render();
 }
 
+// Alerts already passed to the khata, kept across restarts so a payment is never counted twice.
+const FED_KEY = 'bolkhata.alertsFed';
+const alertKey = (a) => `${a.at || ''}|${a.package || ''}|${a.text || ''}`;
+let khataFed = null;
+function loadFed() {
+  if (khataFed) return khataFed;
+  try { const v = localStorage.getItem(FED_KEY); khataFed = v ? new Set(JSON.parse(v)) : null; } catch { khataFed = null; }
+  return khataFed;
+}
+function saveFed() { try { localStorage.setItem(FED_KEY, JSON.stringify([...khataFed].slice(-300))); } catch { /* not kept */ } }
+function feedToKhata(a) {
+  if (!a || a.package === 'com.bolkhata.app') return;
+  const key = alertKey(a);
+  if (!loadFed()) khataFed = new Set();
+  if (khataFed.has(key)) return;
+  khataFed.add(key);
+  saveFed();
+  window.BolKhata?.onPaymentText?.(JSON.stringify({ source: 'notification', pkg: a.package, title: a.title, text: a.text, at: a.at }));
+}
+
 async function refresh() {
   if (!plugin) return;
   try { enabled = Boolean((await plugin.status()).enabled); } catch { enabled = null; }
   try { raws = (await plugin.list()).alerts || []; } catch { /* keep what we had */ }
+  // First run of this version: alerts already shown live were fed then, so mark them, don't feed them again.
+  if (!loadFed()) { khataFed = new Set(raws.map(alertKey)); saveFed(); }
+  else for (const a of raws) feedToKhata(a);
   render();
 }
 
@@ -231,9 +255,7 @@ if (plugin) {
     render();
     // Tell the app too, so the khata records the money ("UPI मिला" on the home screen) and the
     // UPI sale it pays is ticked off. The app's own Test alert is left out.
-    if (a?.package !== 'com.bolkhata.app') {
-      window.BolKhata?.onPaymentText?.(JSON.stringify({ source: 'notification', pkg: a.package, title: a.title, text: a.text, at: a.at }));
-    }
+    feedToKhata(a);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }); // back from Settings
   setInterval(render, 5000); // statuses change with time (new -> whose?, waiting -> missing)
