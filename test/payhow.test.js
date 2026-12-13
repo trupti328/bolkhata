@@ -65,3 +65,22 @@ test('/api answers our own pages and the Android app, and nobody else', () => {
   assert.equal(status, 204);
   assert.equal(headers['access-control-allow-origin'], 'https://localhost');
 });
+
+test('/api/log writes one line per missed sentence, and only for our pages', async () => {
+  const { default: log } = await import('../api/log.js');
+  const lines = [];
+  const old = console.log;
+  console.log = (x) => lines.push(x);
+  try {
+    let status = 0;
+    const res = { setHeader() {}, status: (s) => { status = s; return { json: () => {}, end: () => {} }; } };
+    log({ method: 'POST', headers: { origin: 'https://localhost', host: 'x.app' }, body: { kind: 'not_understood', heard: 'Sunita ne kuch liya', lang: 'hi' } }, res);
+    assert.equal(status, 200);
+    assert.match(lines[0], /^\[bolkhata-miss\] .*"heard":"Sunita ne kuch liya"/);
+    log({ method: 'POST', headers: { origin: 'https://evil.example', host: 'x.app' }, body: { kind: 'x' } }, res);
+    assert.equal(status, 403);
+    assert.equal(lines.length, 1);
+  } finally {
+    console.log = old;
+  }
+});

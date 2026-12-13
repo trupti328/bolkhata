@@ -104,7 +104,8 @@ const app = {
   // English listener turned Hindi into words like "Rome" (30 Nov).
   lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : 'hi',
   muted: recall('bolkhata.muted') === '1',
-  aiFirst: recall('bolkhata.aiFirst') === '1',
+  // The app's own reader goes first; the AI only gets sentences it could not read.
+  aiFirst: false,
   openEntry: null, // the ledger line tapped open
   copied: false,
   view: 'home',
@@ -453,16 +454,6 @@ function homeView() {
     ${empty ? '' : `<button type="button" class="tour-link" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>`}`;
 }
 
-function aiSettingsHtml() {
-  const u = t();
-  // The AI runs on the server (Vercel), with the key kept there. Nothing to paste on the phone.
-  if (app.ai) {
-    return `<div class="set-card"><p class="drive-state on"><i></i>${esc(u.sAiOn)}</p><p class="set-hint">${esc(u.sAiBuiltIn)}</p></div>
-    <div class="set-card rows" style="margin-top:8px"><button type="button" class="set-row" data-action="ai-first" role="switch" aria-checked="${app.aiFirst}"><span>${esc(u.sAiFirst)}</span><i class="switch" aria-hidden="true"></i></button></div>`;
-  }
-  return `<div class="set-card"><p class="drive-state off"><i></i>${esc(u.sAiOff)}</p><p class="set-hint">${esc(u.sAiNoServer)}</p></div>`;
-}
-
 // Running as the installed app (home-screen icon), not in a browser tab.
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -491,7 +482,6 @@ function settingsView() {
   return `<div class="set-head"><button type="button" class="back" data-tab="${app.lastView || 'home'}" aria-label="${esc(u.back)}">${ICON.back}</button><h2>${esc(u.settings)}</h2></div>
     <button type="button" class="tour-link wide" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>
     <section class="set-group"><h3>${esc(u.sDrive)}</h3><div class="drive-slot">${driveSettingsHtml()}</div></section>
-    <section class="set-group"><h3>${esc(u.sAi)}</h3>${aiSettingsHtml()}</section>
     <section class="set-group"><h3>${esc(u.sLanguage)}</h3><div class="set-card rows" role="radiogroup" aria-label="${esc(u.sLanguage)}">${langs}</div></section>
     <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="toggle-sound" role="switch" aria-checked="${!app.muted}"><span>${esc(u.sSpeak)}</span><i class="switch" aria-hidden="true"></i></button></div>
       ${voiceSettingsHtml()}</section>
@@ -839,6 +829,7 @@ function onCardChange(event) {
   const el = event.target;
   const field = el.dataset.field;
   if (!field || !app.pending) return;
+  (app.cardEdits ||= new Set()).add(field);
   if (field === 'newName') {
     applyTypedName(el.value);
     return;
@@ -915,6 +906,22 @@ function pickBest(guesses) {
 
 // follow: false for the example buttons. Tapping an example is not choosing a
 // language, so the reply stays in the language on screen and nothing switches.
+// ---------- what the app missed ----------
+// Sentences it could not read, and cards the shop had to fix or cancel. Kept on the phone
+// (last 200) and sent to the server's log (/api/log), so the parser can learn them.
+const MISS_KEY = 'bolkhata.misses';
+function noteMiss(kind, extra = {}) {
+  const entry = { kind, at: new Date().toISOString(), lang: app.lang, version: VERSION.commit || 'local', app: isNative() ? 'android' : 'web', ...extra };
+  try {
+    const list = JSON.parse(localStorage.getItem(MISS_KEY) || '[]');
+    list.push(entry);
+    localStorage.setItem(MISS_KEY, JSON.stringify(list.slice(-200)));
+  } catch { /* not kept */ }
+  if ((!isNative() || API) && navigator.onLine) {
+    fetch(`${API}/api/log`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry), keepalive: true }).catch(() => {});
+  }
+}
+
 async function handleUtterance(text, { voice, follow = true }) {
   const heard = String(text || '').trim();
   if (!heard) return;
@@ -940,7 +947,9 @@ async function handleUtterance(text, { voice, follow = true }) {
   if (out.notUnderstood && wasIdle && aiReady() && !app.aiFirst) {
     const viaAi = await askAi(heard, out.lang || app.lang);
     if (viaAi) out = viaAi;
-  }
+    noteMiss('not_understood', { heard, ai: Boolean(viaAi), reply: viaAi?.say || '' });
+  } else if (out.notUnderstood) noteMiss('not_understood', { heard, reply: out.say || '' });
+  if (app.pending?.req?.heard !== out.pending?.req?.heard) app.cardEdits = null; // a new card
   if (out.action === 'bank_check') {
     applyOutcome(out, { follow });
     await runBankCheck('');
@@ -1174,6 +1183,9 @@ async function onSave() {
   if (nameBox) applyTypedName(nameBox.value);
   const lang = app.pending.req.lang || app.lang;
   const tapped = Boolean(app.pending.req.tapped);
+  // The shop had to fix the card by hand before saving: the reader got something wrong.
+  if (app.cardEdits?.size && app.pending.req.heard) noteMiss('card_fixed', { heard: app.pending.req.heard, intent: app.pending.req.intent, fields: [...app.cardEdits] });
+  app.cardEdits = null;
   let out;
   try {
     out = commit(app.state, app.pending, new Date());
@@ -1190,6 +1202,8 @@ async function onSave() {
 }
 
 function onCancel() {
+  if (app.pending?.req?.heard && !app.pending.req.tapped) noteMiss('cancelled', { heard: app.pending.req.heard, intent: app.pending.req.intent });
+  app.cardEdits = null;
   const R = replies(app.pending?.req?.lang || app.lang);
   stopListening();
   stopSpeaking();
@@ -1353,7 +1367,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'drive-off') disconnectDrive();
   else if (action === 'edit-entry') editEntry(el.dataset.entry);
   else if (action === 'upi-got') markUpiReceived(el.dataset.entry);
-  else if (action === 'pay-how') editCard((req) => { const v = el.dataset.via; req.via = v === 'cash' ? null : v; if (v !== 'upi') req.upiPaid = null; });
+  else if (action === 'pay-how') (app.cardEdits ||= new Set()).add('via'), editCard((req) => { const v = el.dataset.via; req.via = v === 'cash' ? null : v; if (v !== 'upi') req.upiPaid = null; });
   else if (action === 'voice-rate') { setVoiceRate(Number(el.dataset.rate)); renderView(); }
   else if (action === 'voice-test') { stopSpeaking(); speak(t().voiceSample, app.lang); }
   else if (action === 'add-discount') editCard((req) => { req.discount = req.discount ?? 0; });
