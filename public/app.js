@@ -18,7 +18,8 @@ import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL, dateOf, daysUntil } from './lib/format.js';
 import { replies } from './lib/replies.js';
 import { UI } from './lib/ui-text.js';
-import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking, voicesFor, voiceChoice, voiceRate, setVoiceChoice, setVoiceRate, setSpeakUrl, aiVoiceAvailable, AI_VOICE } from './voice.js';
+import { canListen, hasRecognition, canSpeak, listen, speak, stopSpeaking, voicesFor, voiceChoice, voiceRate, setVoiceChoice, setVoiceRate, setSpeakUrl, aiVoiceAvailable, AI_VOICE, privateListening, setPrivateListening, speechStatus, installSpeech } from './voice.js';
+import { hearOrIgnore } from './lib/listen-filter.js';
 import { MODES, LANGS, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
@@ -454,6 +455,23 @@ function homeView() {
     ${empty ? '' : `<button type="button" class="tour-link" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>`}`;
 }
 
+// Listening: private (on the phone only), the language packs, and hands-free mode.
+function listenSettingsHtml() {
+  const u = t();
+  const names = { hi: 'हिन्दी', mr: 'मराठी', en: 'English' };
+  const rows = ['hi', 'mr', 'en'].map((l) => {
+    const st = app.speech[l];
+    if (st === undefined) speechStatus(l).then((v) => { if (app.speech[l] !== v) { app.speech[l] = v; if (app.view === 'settings') renderView(); } });
+    const label = { available: u.speechReady, downloadable: u.speechCanDownload, downloading: u.speechDownloadingShort, unavailable: u.speechNotHere, unsupported: u.speechNotHere }[st] || '…';
+    const btn = st === 'downloadable' ? `<button type="button" class="set-btn" data-action="speech-install" data-lang="${l}">${esc(u.speechDownload)}</button>` : '';
+    return `<div class="lang-row"><span>${esc(names[l])}</span><span class="lang-state ${esc(st || '')}">${esc(label)}</span>${btn}</div>`;
+  }).join('');
+  const sw = (action, on, label, hint) => `<button type="button" class="set-row" data-action="${action}" role="switch" aria-checked="${on}"><span>${esc(label)}<small>${esc(hint)}</small></span><i class="switch" aria-hidden="true"></i></button>`;
+  return `<div class="set-card rows">${sw('private-listen', privateListening(), u.privateListen, u.privateListenHint)}</div>
+    ${privateListening() ? `<div class="set-card lang-card">${rows}</div>` : ''}
+    <div class="set-card rows" style="margin-top:8px">${sw('auto-listen', app.autoListen, u.autoListen, u.autoListenHint)}${app.autoListen ? sw('strict-wake', app.strictWake, u.strictWake, u.strictWakeHint) : ''}</div>`;
+}
+
 // Running as the installed app (home-screen icon), not in a browser tab.
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -483,6 +501,7 @@ function settingsView() {
     <button type="button" class="tour-link wide" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>
     <section class="set-group"><h3>${esc(u.sDrive)}</h3><div class="drive-slot">${driveSettingsHtml()}</div></section>
     <section class="set-group"><h3>${esc(u.sLanguage)}</h3><div class="set-card rows" role="radiogroup" aria-label="${esc(u.sLanguage)}">${langs}</div></section>
+    <section class="set-group"><h3>${esc(u.sListen)}</h3>${listenSettingsHtml()}</section>
     <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="toggle-sound" role="switch" aria-checked="${!app.muted}"><span>${esc(u.sSpeak)}</span><i class="switch" aria-hidden="true"></i></button></div>
       ${voiceSettingsHtml()}</section>
     <section class="set-group"><h3>${esc(u.installTitle)}</h3><div class="set-card">${standalone() ? `<p class="drive-state on"><i></i>${esc(u.installed)}</p>`
@@ -633,7 +652,8 @@ let dockTimer = 0;
 function renderDock() {
   const u = t();
   const parts = [];
-  if (app.notice) parts.push(`<div class="notice">${esc(app.notice)}</div>`);
+  if (app.notice) parts.push(`<div class="notice">${esc(app.notice)}${app.noticeAction ? ` <button type="button" class="notice-btn" data-action="${esc(app.noticeAction.action)}">${esc(app.noticeAction.label)}</button>` : ''}</div>`);
+  if (app.ignored) parts.push(`<div class="ignored" title="${esc(u.ignoredHint)}">${esc(u.ignored)}: “${esc(app.ignored)}”</div>`);
   if (app.heard) parts.push(`<div class="bubble heard"><small>${u.heard}</small>${esc(app.heard)}</div>`);
   if (app.reply) parts.push(`<div class="bubble reply">${esc(app.reply)}</div>`);
   if (app.pending?.kind === 'ask') parts.push(`<button type="button" class="ask-cancel" data-action="cancel">${u.cancelQuestion}</button>`);
@@ -890,11 +910,14 @@ async function sayAloud(text, lang) {
     renderDock();
     return;
   }
+  app.lastSaid = text;
+  if (app.listening) stopListening(); // never hear our own voice
   app.status = 'speaking';
   renderDock();
   await speak(text, lang);
   app.status = 'idle';
   renderDock();
+  autoResume();
 }
 
 // Chrome gives up to three guesses. With nothing in progress, use the first
@@ -977,6 +1000,7 @@ async function handleUtterance(text, { voice, follow = true }) {
   // Keep the conversation going hands-free: listen for the answer by itself.
   const p = app.pending;
   if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) listenAfterPause();
+  else autoResume();
 }
 
 // ---------- payment truth: money arriving, bank checks, unpaid UPI ----------
@@ -1154,14 +1178,44 @@ function listenAfterPause() {
   setTimeout(() => { if (app.status === 'idle' && !app.listening) startListening(); }, ECHO_PAUSE_MS);
 }
 
-function startListening() {
+// ---------- listening ----------
+// Private (default): speech becomes text on this phone; no audio leaves it. If this phone
+// cannot do that for the language yet, the app downloads it, or says so (never sends audio
+// out unless the owner allows it in Settings).
+// Hands-free (Settings): listens again by itself after each sentence; hearOrIgnore decides
+// what is meant for the khata and drops the rest of the shop's talk on the phone.
+app.autoListen = recall('bolkhata.autoListen') === '1';
+app.strictWake = recall('bolkhata.strictWake') === '1';
+app.speech = {};
+let autoTimer = null;
+let errorStreak = [];
+
+async function localReady(lang) {
+  const u = t();
+  const status = app.speech[lang] = await speechStatus(lang);
+  if (status === 'available') return true;
+  if (status === 'downloadable') {
+    const started = await installSpeech(lang);
+    app.speech[lang] = started ? 'downloading' : status;
+    app.notice = started ? u.speechDownloading : u.speechNoLocal;
+  } else if (status === 'downloading') app.notice = u.speechDownloading;
+  else app.notice = u.speechNoLocal;
+  app.noticeAction = status === 'downloading' || app.speech[lang] === 'downloading' ? null : { action: 'listen-online', label: u.speechOnlineOnce };
+  app.autoListen = false;
+  renderDock();
+  return false;
+}
+
+async function startListening({ auto = false } = {}) {
   const u = t();
   if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
   if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
-  if (!navigator.onLine) { app.notice = u.network; renderDock(); return; }
+  const local = privateListening();
+  if (local && !(await localReady(app.lang))) return;
+  if (!local && !navigator.onLine) { app.notice = u.network; renderDock(); return; }
+  if (app.listening || app.status === 'speaking') return;
   stopSpeaking();
-  app.notice = '';
-  app.heard = '';
+  Object.assign(app, { notice: '', noticeAction: null, heard: '' });
   app.status = 'listening';
   renderDock();
   let handled = false;
@@ -1171,28 +1225,62 @@ function startListening() {
       onResult: (guesses) => {
         handled = true;
         app.listening = null;
-        handleUtterance(pickBest(guesses), { voice: true });
+        const heard = pickBest(guesses);
+        if (app.autoListen) {
+          // Hands-free: only what is meant for the khata. The rest is dropped here, unsaved.
+          const verdict = hearOrIgnore(heard, app.state, { pending: app.pending, strict: app.strictWake, lastSaid: app.lastSaid });
+          if (!verdict.accept) {
+            Object.assign(app, { status: 'idle', heard: '', ignored: verdict.reason === 'echo' ? '' : heard });
+            renderDock();
+            clearTimeout(app.ignoredTimer);
+            app.ignoredTimer = setTimeout(() => { app.ignored = ''; renderDock(); }, 2500);
+            autoResume();
+            return;
+          }
+          app.ignored = '';
+          handleUtterance(verdict.text, { voice: true });
+          return;
+        }
+        handleUtterance(heard, { voice: true });
       },
       onError: (code) => {
         app.listening = null;
         app.status = 'idle';
-        if (code === 'not-allowed' || code === 'service-not-allowed') app.notice = u.micBlocked;
+        const quiet = code === 'no-speech' || code === 'aborted';
+        if (code === 'not-allowed' || code === 'service-not-allowed') { app.notice = u.micBlocked; app.autoListen = false; }
         else if (code === 'network') app.notice = u.network;
-        else if (code === 'no-speech') app.notice = u.noSpeech;
+        else if (code === 'language-not-supported') { app.notice = u.speechNoLocal; app.noticeAction = { action: 'listen-online', label: u.speechOnlineOnce }; app.autoListen = false; }
+        else if (code === 'no-speech' && !app.autoListen) app.notice = u.noSpeech;
+        // Hands-free keeps going after silence; it stops after many errors in a row.
+        const now = Date.now();
+        errorStreak = [...errorStreak.filter((x) => now - x < 30000), now];
+        if (!quiet && errorStreak.length > 5) { app.autoListen = false; app.notice = u.autoStopped; }
         renderDock();
+        if (quiet) autoResume();
       },
       onEnd: () => {
         app.listening = null;
-        if (!handled && app.status === 'listening') { app.status = 'idle'; renderDock(); }
+        if (!handled && app.status === 'listening') { app.status = 'idle'; renderDock(); autoResume(); }
       },
-    });
+    }, { local });
   } catch (err) {
     console.error(err);
     app.status = 'idle';
-    app.notice = u.error;
+    app.notice = String(err.message) === 'local-unsupported' ? u.speechNoLocal : u.error;
+    if (String(err.message) === 'local-unsupported') app.noticeAction = { action: 'listen-online', label: u.speechOnlineOnce };
     renderDock();
   }
 }
+
+// Hands-free: listen again once the app is quiet and on screen.
+function autoResume(delay = 350) {
+  if (!app.autoListen) return;
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => {
+    if (app.autoListen && app.status === 'idle' && !app.listening && !document.hidden) startListening({ auto: true });
+  }, delay);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); else autoResume(600); });
 
 function stopListening() {
   if (app.listening) app.listening.abort();
@@ -1391,6 +1479,11 @@ document.addEventListener('click', (event) => {
   else if (action === 'drive-off') disconnectDrive();
   else if (action === 'edit-entry') editEntry(el.dataset.entry);
   else if (action === 'upi-got') markUpiReceived(el.dataset.entry);
+  else if (action === 'listen-online') { setPrivateListening(false); Object.assign(app, { notice: '', noticeAction: null }); startListening(); }
+  else if (action === 'private-listen') { setPrivateListening(!privateListening()); app.speech = {}; renderView(); }
+  else if (action === 'speech-install') installSpeech(el.dataset.lang).then((ok) => { app.speech[el.dataset.lang] = ok ? 'downloading' : app.speech[el.dataset.lang]; renderView(); });
+  else if (action === 'auto-listen') { app.autoListen = !app.autoListen; remember('bolkhata.autoListen', app.autoListen ? '1' : '0'); if (app.autoListen) autoResume(); else stopListening(); renderView(); renderDock(); }
+  else if (action === 'strict-wake') { app.strictWake = !app.strictWake; remember('bolkhata.strictWake', app.strictWake ? '1' : '0'); renderView(); }
   else if (action === 'pay-how') (app.cardEdits ||= new Set()).add('via'), editCard((req) => { const v = el.dataset.via; req.via = v === 'cash' ? null : v; if (v !== 'upi') req.upiPaid = null; });
   else if (action === 'voice-rate') { setVoiceRate(Number(el.dataset.rate)); renderView(); }
   else if (action === 'voice-test') { stopSpeaking(); speak(t().voiceSample, app.lang); }
@@ -1609,6 +1702,9 @@ $('mic').addEventListener('click', () => {
   }
   startListening();
 });
+// The Android app downloads the on-device language on first open, so it is ready by the first sentence.
+if (isNative() && privateListening()) for (const l of new Set(['hi', app.lang])) speechStatus(l).then((st) => { app.speech[l] = st; if (st === 'downloadable') installSpeech(l); });
+if (app.autoListen) autoResume(1200);
 
 $('install').addEventListener('click', () => {
   if (!installOffer) return;
