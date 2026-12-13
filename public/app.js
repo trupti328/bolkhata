@@ -462,7 +462,8 @@ function listenSettingsHtml() {
   const rows = ['hi', 'mr', 'en'].map((l) => {
     const st = app.speech[l];
     if (st === undefined) speechStatus(l).then((v) => { if (app.speech[l] !== v) { app.speech[l] = v; if (app.view === 'settings') renderView(); } });
-    const label = { available: u.speechReady, downloadable: u.speechCanDownload, downloading: u.speechDownloadingShort, unavailable: u.speechNotHere, unsupported: u.speechNotHere }[st] || '…';
+    const viaHindi = l === 'mr' && st === 'unavailable' && app.speech.hi && app.speech.hi !== 'unavailable' && app.speech.hi !== 'unsupported';
+    const label = viaHindi ? u.speechViaHindi : { available: u.speechReady, downloadable: u.speechCanDownload, downloading: u.speechDownloadingShort, unavailable: u.speechNotHere, unsupported: u.speechNotHere }[st] || '…';
     const btn = st === 'downloadable' ? `<button type="button" class="set-btn" data-action="speech-install" data-lang="${l}">${esc(u.speechDownload)}</button>` : '';
     return `<div class="lang-row"><span>${esc(names[l])}</span><span class="lang-state ${esc(st || '')}">${esc(label)}</span>${btn}</div>`;
   }).join('');
@@ -1190,9 +1191,22 @@ app.speech = {};
 let autoTimer = null;
 let errorStreak = [];
 
-async function localReady(lang) {
+// The language to listen in on the phone: the shop's own, or Hindi for Marathi where the phone
+// has no Marathi pack (same script; the reader knows Marathi words). null = not ready yet.
+async function localLang(lang) {
+  const own = app.speech[lang] = await speechStatus(lang);
+  if (own === 'available') return lang;
+  if (lang === 'mr' && own === 'unavailable') {
+    const hi = app.speech.hi = await speechStatus('hi');
+    if (hi === 'available') return 'hi';
+    return (await localReady('hi', hi)) ? 'hi' : null;
+  }
+  return (await localReady(lang, own)) ? lang : null;
+}
+
+async function localReady(lang, known) {
   const u = t();
-  const status = app.speech[lang] = await speechStatus(lang);
+  const status = app.speech[lang] = known ?? await speechStatus(lang);
   if (status === 'available') return true;
   if (status === 'downloadable') {
     const started = await installSpeech(lang);
@@ -1211,7 +1225,8 @@ async function startListening({ auto = false } = {}) {
   if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
   if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
   const local = privateListening();
-  if (local && !(await localReady(app.lang))) return;
+  const hearIn = local ? await localLang(app.lang) : app.lang;
+  if (!hearIn) return;
   if (!local && !navigator.onLine) { app.notice = u.network; renderDock(); return; }
   if (app.listening || app.status === 'speaking') return;
   stopSpeaking();
@@ -1220,7 +1235,7 @@ async function startListening({ auto = false } = {}) {
   renderDock();
   let handled = false;
   try {
-    app.listening = listen(app.lang, {
+    app.listening = listen(hearIn, {
       onInterim: (partial) => { app.heard = partial; renderDock(); },
       onResult: (guesses) => {
         handled = true;
