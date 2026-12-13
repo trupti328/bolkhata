@@ -982,6 +982,17 @@ function renderView() {
   const bars = update + warning + alertBar;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
   $('view').dataset.view = app.view;
+  // A new screen (or setup step) comes in with a short rise; re-renders of the same screen stay still.
+  const screenKey = app.view === 'onboard' ? `onboard:${app.onboard?.step}` : app.view;
+  if (screenKey !== app.lastScreen && !reduced()) {
+    app.lastScreen = screenKey;
+    const view = $('view');
+    view.classList.remove('enter');
+    void view.offsetWidth;
+    view.classList.add('enter');
+    clearTimeout(app.enterTimer);
+    app.enterTimer = setTimeout(() => view.classList.remove('enter'), 900);
+  } else app.lastScreen = screenKey;
   countUp($('view'), rupee);
   // A line was just written: bring it into sight so the shopkeeper sees it land.
   app.openAddItem = false;
@@ -1047,7 +1058,18 @@ function onboardView() {
 
   let body = '';
   if (ob.step === OB.START) {
-    body = `<h2>${esc(o.step0Title)}</h2><p class="ob-body">${esc(o.step0Body)}</p>
+    const line = app.lang === 'en' ? 'Sunita took 2 kilo rice, paid by UPI' : app.lang === 'mr' ? 'सुनीताने 2 किलो तांदूळ घेतले, UPI ने' : 'सुनीता ने 2 किलो चावल लिया, UPI से';
+    // The screen is redrawn often; the hero keeps its own clock so its animation plays once, through.
+    app.heroStart ??= Date.now();
+    const e = ((Date.now() - app.heroStart) / 1000).toFixed(2);
+    const langPicks = [['hi', 'हिन्दी'], ['mr', 'मराठी'], ['en', 'English']];
+    body = `<div class="ob-langbar" role="radiogroup" aria-label="Language · भाषा">${langPicks.map(([code, label]) => `<button type="button" class="ob-langchip" role="radio" aria-checked="${app.lang === code}" data-action="ob-lang" data-ob-lang="${code}">${label}</button>`).join('')}</div>
+      <div class="ob-hero" aria-hidden="true" style="--e:-${e}s">
+        <div class="ob-orb"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span><svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z" fill="currentColor"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+        <p class="ob-said">“${esc(line)}”</p>
+        <div class="ob-receipt"><div><b>${esc(app.lang === 'en' ? 'Sunita' : 'सुनीता')}</b><small>${esc(app.lang === 'en' ? 'Rice 2 kg' : 'चावल 2 किलो')}</small></div><div class="ob-amt">₹120 <span class="ob-tick">✔</span></div></div>
+      </div>
+      <h2>${esc(o.step0Title)}</h2><p class="ob-body">${esc(o.step0Body)}</p>
       <div class="ob-stack">
         <button type="button" class="ob-big primary" data-action="ob-own">${esc(o.ownShop)}</button>
         <button type="button" class="ob-big" data-action="ob-demo">${esc(o.seeDemo)}</button>
@@ -2241,7 +2263,7 @@ document.addEventListener('click', (event) => {
       app.state = L.emptyState();
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
-      setOnboardStep(OB.LANG);
+      setOnboardStep(app.onboard?.langPicked ? OB.SHOP : OB.LANG);
     }
   }
   else if (action === 'ob-demo') { remember(DEMO_SHOP, '1'); closeOnboard(); startPhoneTour(); }
@@ -2253,6 +2275,7 @@ document.addEventListener('click', (event) => {
       app.lang = code;
       remember('bolkhata.langMode', code);
       remember('bolkhata.lang', code);
+      if (app.onboard && app.onboard.step === OB.START) app.onboard.langPicked = true;
       render();
       speakOnboard();
     }

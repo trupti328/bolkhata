@@ -602,3 +602,86 @@ body[data-view="onboard"]:not(.ob-with-dock) .dock { display: none; }
 /* A status line on a setup screen (Drive connected, or could not connect). */
 .ob-note { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r); background: var(--brand-soft); font-size: 14px; color: var(--ink); }
 .ob-note.bad { background: #fef2f2; color: #991b1b; }
+
+/* ================= Finale polish (13 Dec): depth, rhythm and motion ================= */
+:root {
+  --shadow: 0 1px 2px rgba(24, 24, 27, 0.04), 0 4px 14px rgba(24, 24, 27, 0.05);
+  --shadow-lift: 0 2px 4px rgba(24, 24, 27, 0.05), 0 12px 32px rgba(127, 29, 29, 0.10);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Every tap answers: a quick press-in on buttons and tappable rows. */
+button, .entry[data-open-entry], .person, .att, a.set-btn, .remind { transition: transform 140ms var(--ease), box-shadow 200ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease); }
+button:active:not(:disabled), .entry[data-open-entry]:active, .person:active, .att:active, a.set-btn:active { transform: scale(0.97); }
+
+/* A new screen rises in; its cards and rows follow one after another. */
+@keyframes enter-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+#view.enter > *, #view.enter .list > *, #view.enter .onboard > *:not(.ob-hero), #view.enter .dash > *, #view.enter .set-group { animation: enter-up 420ms var(--ease) both; }
+#view.enter > *:nth-child(2), #view.enter .list > *:nth-child(1), #view.enter .onboard > *:nth-child(2), #view.enter .dash > *:nth-child(2) { animation-delay: 50ms; }
+#view.enter > *:nth-child(3), #view.enter .list > *:nth-child(2), #view.enter .onboard > *:nth-child(3), #view.enter .dash > *:nth-child(3) { animation-delay: 100ms; }
+#view.enter > *:nth-child(4), #view.enter .list > *:nth-child(3), #view.enter .onboard > *:nth-child(4), #view.enter .dash > *:nth-child(4) { animation-delay: 150ms; }
+#view.enter > *:nth-child(n+5), #view.enter .list > *:nth-child(n+4), #view.enter .onboard > *:nth-child(n+5), #view.enter .dash > *:nth-child(n+5) { animation-delay: 200ms; }
+
+/* Section headings: quiet labels, but readable. */
+h2 { font-size: 12.5px; letter-spacing: 0.02em; color: #57534e; }
+
+/* Cards get a soft lift. */
+.hisaab, .khata-card, .set-card, .dash-hero, .dash-tile, .dash-chart, .stock-att, .lang-card { box-shadow: var(--shadow); }
+.hisaab { border-radius: 16px; }
+.hisaab .figure { font-size: 34px; letter-spacing: -0.02em; }
+
+/* ---------- Setup (first open): a full, calm screen with one clear next step ---------- */
+.onboard { display: flex; flex-direction: column; min-height: calc(100dvh - 200px); padding: 4px 2px 8px; }
+.onboard h2 { margin: 22px 0 8px; font-size: 27px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); text-wrap: balance; }
+.ob-body { font-size: 15px; line-height: 1.5; color: #57534e; margin-bottom: 20px; text-wrap: pretty; }
+.ob-foot, .onboard > .ob-stack:last-child { margin-top: auto; padding-top: 20px; }
+.ob-dot { transition: width 320ms var(--spring), background-color 200ms var(--ease), opacity 200ms; }
+.ob-big { min-height: 56px; border-radius: 14px; font-size: 16px; font-weight: 600; box-shadow: var(--shadow); }
+.ob-big.primary { box-shadow: 0 6px 18px rgba(127, 29, 29, 0.28); }
+.ob-big.primary:hover { background: #8f2323; }
+.ob-lang { min-height: 88px; border-radius: 16px; box-shadow: var(--shadow); transition: transform 180ms var(--spring), border-color 160ms, background-color 160ms, box-shadow 200ms; }
+.ob-lang[aria-checked="true"] { box-shadow: 0 0 0 3px rgba(127, 29, 29, 0.14), var(--shadow); transform: translateY(-2px); }
+.ob-way { border-radius: 14px; box-shadow: var(--shadow); padding: 14px 16px; }
+.ob-way:hover { border-color: #d6c9c3; box-shadow: var(--shadow-lift); }
+.onboard input, .ob-udhaar-row input { min-height: 50px; border-radius: 12px; font-size: 16px; }
+.onboard input:focus, .ob-udhaar-row input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(127, 29, 29, 0.14); }
+.ob-sample { border-radius: 16px; padding: 18px; font-size: 17px; line-height: 1.45; text-align: left; animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 6px rgba(127, 29, 29, 0.08); } }
+
+/* The first screen shows the whole idea in four seconds: a voice, the sentence, a saved and checked line. */
+.ob-hero { position: relative; display: grid; justify-items: center; gap: 14px; padding: 26px 12px 18px; margin: 10px 0 0; border-radius: 22px;
+  background: radial-gradient(120% 90% at 50% 0%, #fbeeee 0%, #f8f2ef 55%, var(--bg) 100%); overflow: hidden; }
+.ob-orb { position: relative; display: grid; place-items: center; width: 78px; height: 78px; border-radius: 50%; background: var(--brand); color: #fff; box-shadow: 0 10px 30px rgba(127, 29, 29, 0.35); }
+.ob-orb svg { position: relative; z-index: 1; width: 32px; height: 32px; }
+.ob-orb .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(127, 29, 29, 0.35); animation: ring 2.4s var(--ease) var(--e, 0s) infinite; }
+.ob-orb .r2 { animation-delay: calc(var(--e, 0s) + 0.8s); } .ob-orb .r3 { animation-delay: calc(var(--e, 0s) + 1.6s); }
+@keyframes ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.1); opacity: 0; } }
+.ob-said { margin: 0; max-width: 300px; font-size: 17px; line-height: 1.4; font-weight: 500; text-align: center; color: var(--ink);
+  clip-path: inset(0 100% 0 0); animation: say 1.6s steps(28, end) calc(var(--e, 0s) + 0.5s) forwards; }
+@keyframes say { to { clip-path: inset(0 0 0 0); } }
+.ob-receipt { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: min(280px, 100%); padding: 12px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-lift);
+  opacity: 0; transform: translateY(14px) scale(0.96); animation: receipt 560ms var(--spring) calc(var(--e, 0s) + 2.3s) forwards; }
+.ob-receipt div { display: grid; }
+.ob-receipt b { font-size: 15px; font-weight: 600; }
+.ob-receipt small { font-size: 13px; color: var(--muted); }
+.ob-amt { display: flex !important; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
+.ob-tick { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--in); color: #fff; font-size: 13px; transform: scale(0); animation: pop 420ms var(--spring) calc(var(--e, 0s) + 3s) forwards; }
+@keyframes receipt { to { opacity: 1; transform: none; } }
+@keyframes pop { to { transform: scale(1); } }
+
+/* The mic: alive while it listens. */
+.mic { transition: transform 180ms var(--spring), box-shadow 220ms var(--ease); box-shadow: 0 8px 22px rgba(127, 29, 29, 0.32); }
+.mic:hover { transform: scale(1.04); }
+
+/* A line just saved lands with a little weight. */
+.entry.fresh { animation: land 520ms var(--spring) both; }
+@keyframes land { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #view.enter *, .ob-said, .ob-receipt, .ob-tick, .ob-orb .ring, .ob-sample, .entry.fresh { animation: none !important; clip-path: none !important; opacity: 1 !important; transform: none !important; }
+}
+
+/* Language first: chips on the first setup screen, each in its own script. */
+.ob-langbar { display: flex; gap: 6px; margin: 14px 0 0; padding: 4px; border-radius: 999px; background: var(--soft); }
+.ob-langchip { flex: 1; min-height: 40px; border: 0; border-radius: 999px; background: transparent; color: #57534e; font: inherit; font-size: 15px; font-weight: 600; }
+.ob-langchip[aria-checked="true"] { background: var(--surface); color: var(--brand); box-shadow: 0 1px 3px rgba(24, 24, 27, 0.14); }
