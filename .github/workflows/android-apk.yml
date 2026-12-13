@@ -34,6 +34,9 @@ jobs:
         run: |
           if [ -z "$KEY" ]; then echo "No ANDROID_DEBUG_KEYSTORE secret: skipping the APK."; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           mkdir -p ~/.android && echo "$KEY" | base64 -d > ~/.android/debug.keystore
+          # Gradle looks for the debug key in $XDG_CONFIG_HOME/.android before ~/.android, and the
+          # runner sets XDG_CONFIG_HOME, so without this it makes a new random key (build 6 did).
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
           echo "ok=true" >> "$GITHUB_OUTPUT"
       - if: steps.key.outputs.ok == 'true'
         uses: actions/setup-node@v5
@@ -64,6 +67,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/bolkhata.apk"
+      # An APK with any other key cannot install over the app on the phones and Drive sign-in
+      # refuses it, so never publish one.
+      - name: Signed with the phones' key?
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          want=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android | awk '/SHA256:/ { print $2; exit }' | tr -d ':' | tr 'A-F' 'a-f')
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          got=$("$apksigner" verify --print-certs bolkhata.apk | awk -F': ' '/certificate SHA-256 digest/ { print $2; exit }')
+          echo "Key: $want"
+          echo "APK: $got"
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then echo "::error::The APK is not signed with ANDROID_DEBUG_KEYSTORE; not publishing it."; exit 1; fi
       - name: Publish as the latest release
         if: steps.key.outputs.ok == 'true'
         env:

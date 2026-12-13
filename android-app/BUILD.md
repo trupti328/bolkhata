@@ -57,8 +57,13 @@ Phone on USB, with USB debugging on:
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-`-r` keeps the khata already on the phone. Without a cable: copy `app-debug.apk` to the phone
-(Drive, WhatsApp to yourself), open it, and allow "install unknown apps" once.
+`-r` keeps the khata already on the phone.
+
+Install by cable only. The APK from the site (or sent over WhatsApp or Drive) shows "App blocked
+to protect your device": in India, Play Protect blocks any app opened from a browser, chat app or
+file manager if it asks to read notifications, and payment alerts need that to read UPI messages.
+`adb install` is not checked this way. We keep one app with payment alerts rather than a second
+build without them.
 
 ## 6. First open
 
