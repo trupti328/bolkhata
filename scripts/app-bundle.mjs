@@ -3,6 +3,7 @@
 // capacitor.js) and zips them to public/app-bundle.zip. update.json then names it, so the
 // Android app can download a new version in one tap (@capgo/capacitor-updater, self-hosted).
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -47,11 +48,16 @@ const cd = Buffer.concat(central);
 const end = Buffer.alloc(22);
 end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
 end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
-writeFileSync('public/app-bundle.zip', Buffer.concat([...parts, cd, end]));
+const zip = Buffer.concat([...parts, cd, end]);
+writeFileSync('public/app-bundle.zip', zip);
 
-// update.json names the bundle at this site's own address.
+// update.json names the bundle at this site's own address, with the zip's SHA-256: the
+// updater plugin refuses a download without it ("Checksum required") and checks the file.
 const info = JSON.parse(readFileSync('public/update.json', 'utf8'));
 const site = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/` : '';
-if (site) info.bundle = `${site}app-bundle.zip`;
+if (site) {
+  info.bundle = `${site}app-bundle.zip`;
+  info.checksum = createHash('sha256').update(zip).digest('hex');
+}
 writeFileSync('public/update.json', `${JSON.stringify(info)}\n`);
 console.log('app-bundle:', files.length, 'files,', Math.round(offset / 1024), 'KB', info.bundle || '(no site address)');

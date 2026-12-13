@@ -44,7 +44,8 @@ export async function applyUpdate(info) {
   }
   const up = plugins().CapacitorUpdater;
   if (!up || !info?.bundle) return false;
-  const bundle = await up.download({ url: info.bundle, version: info.commit });
+  // The plugin will not download without the zip's SHA-256 (update.json carries it).
+  const bundle = await up.download({ url: info.bundle, version: info.commit, checksum: info.checksum });
   await up.set(bundle); // restarts the app on the new files
   return true;
 }
