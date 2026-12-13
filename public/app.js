@@ -8,7 +8,7 @@ import { respond, respondParsed, commit, refresh, startEntry, summarise } from '
 import { aiContext, fromAi } from './lib/ai.js';
 import { parseUtterance, parseYesNo } from './lib/parser.js';
 import { reconcile } from './lib/reconcile.js';
-import { addArrival, bankCheck, moveToUdhaar } from './lib/payments.js';
+import { addArrival, bankCheck, moveToUdhaar, acceptOffer, acceptCombo } from './lib/payments.js';
 import { parseSoundbox } from './lib/soundbox.js';
 import { parsePaymentAlert } from './lib/alerts.js';
 import { parseBankSms } from './lib/sms.js';
@@ -382,13 +382,19 @@ function entryHtml({ entry: e, reversed }) {
     if (e.paid && e.udhaar) badges += `<span class="badge green">${u.paid} ${rupee(e.paid)}</span>`;
     if (e.udhaar) badges += `<span class="badge red">${u.udhaar} ${rupee(e.udhaar)}</span>`;
     if (e.discount) badges += `<span class="badge">${u.discount} ${rupee(e.discount)}</span>`;
-    if (e.paid && e.via !== 'upi') badges += `<span class="badge">${esc(e.via === 'card' ? u.payCard : u.payCash)}</span>`;
+    if (e.paid && (!e.via || e.via === 'card')) badges += `<span class="badge">${esc(e.via === 'card' ? u.payCard : u.payCash)}</span>`;
     if (e.upiPaid != null && e.upiPaid < e.paid) badges += `<span class="badge">UPI ${rupee(e.upiPaid)} + ${u.cashShort} ${rupee(e.paid - e.upiPaid)}</span>`;
   } else if (e.type === 'return') {
     amount = `−${rupee(e.amount)}`;
     tone = e.refund === 'udhaar' ? 'jama' : '';
     badges += `<span class="badge">${esc(e.refund === 'udhaar' ? u.refundUdhaar : u.refundCash)}</span>`;
     label = `${u.returned}${what ? `: ${what}` : ''}`;
+  } else if (e.type === 'limit') {
+    amount = rupee(e.amount);
+    label = u.limitSet;
+  } else if (e.type === 'shortage') {
+    label = `${u.notGiven}: ${(e.itemIds || []).map((id) => itemName(L.findItem(s, id), app.lang)).join(', ')}`;
+    badges += `<span class="badge">${esc(u.toOrder)}</span>`;
   } else if (e.type === 'payment') {
     amount = `+${rupee(e.amount)}`;
     tone = 'jama';
@@ -419,6 +425,12 @@ function entryHtml({ entry: e, reversed }) {
     if (truth.status === 'missing' && e.customerId) action = `<button type="button" class="chase" data-action="to-udhaar" data-entry="${e.id}">${esc(u.toUdhaar)}</button>`;
   }
   const unseenUpi = Boolean(truth && (truth.status === 'waiting' || truth.status === 'missing'));
+  // Nobody said how it was paid: one tap says it (UPI that arrives in 5 minutes settles it by itself).
+  const howPaid = Boolean(truth && truth.status === 'undecided');
+  if (howPaid) {
+    tone = 'wait';
+    action = `<div class="how-paid"><span>${esc(u.howPaid)}</span>${['cash', 'upi', 'udhaar'].map((m) => `<button type="button" data-action="how-paid" data-mode="${m}" data-entry="${e.id}">${esc({ cash: u.payCash, upi: 'UPI', udhaar: u.udhaar }[m])}</button>`).join('')}</div>`;
+  }
   return lineHtml(e, reversed, { kind: e.type, who, what: label, amount, tone, badges, action, heard: e.heard, unseenUpi });
 }
 
@@ -459,6 +471,20 @@ function homeView() {
       <button type="button" class="truth-item ok" data-go="today"><span class="sym" aria-hidden="true">✔</span>${esc(u.upiOk)} <b data-count="upiOk" data-value="${tot.verifiedAmount}">${rupee(tot.verifiedAmount)}</b></button>
       <button type="button" class="truth-item ${stuckTone}" data-go="today"><span class="sym" aria-hidden="true">${tot.missing ? '✖' : '⏳'}</span>${esc(u.upiStuck)} <b data-count="upiStuck" data-value="${stuck}">${rupee(stuck)}</b></button>
     </div>` : '';
+  // Needs a look: money with no "how", UPI nobody claimed, goods to order or recount, limits crossed.
+  const bal = L.balances(s);
+  const overLimit = s.customers.filter((c) => { const lim = L.limitOf(s, c.id); return lim != null && bal.get(c.id) > lim; }).length;
+  const unclaimed = (app.truth?.unmatched || []).length;
+  const toOrder = L.shortages(s).length;
+  const recount = L.needsRecount(s).length;
+  const attention = [
+    tot.undecided ? [`${u.howPaid} ${tot.undecided}`, 'today', 'wait'] : null,
+    unclaimed ? [`${u.whoseUpi} ${unclaimed}`, 'today', 'wait'] : null,
+    overLimit ? [`${u.overLimitN} ${overLimit}`, 'customers', 'miss'] : null,
+    toOrder ? [`${u.toOrder} ${toOrder}`, 'stock', 'calm'] : null,
+    recount ? [`${u.recount} ${recount}`, 'stock', 'miss'] : null,
+  ].filter(Boolean);
+  const attentionHtml = attention.length ? `<div class="attention" role="list" aria-label="${esc(u.attention)}">${attention.map(([label, go, tone]) => `<button type="button" role="listitem" class="att ${tone}" data-go="${go}">${esc(label)}</button>`).join('')}</div>` : '';
   return `${DEMO ? demoPanelHtml() : ''}<section class="hisaab">
       <button type="button" class="hisaab-main" data-go="today">
         <span class="label">${u.todaySales}</span>
@@ -466,6 +492,7 @@ function homeView() {
       </button>
       ${truth || owedToday}
     </section>
+    ${attentionHtml}
     <h2>${u.recent}</h2>
     <div class="list khata-card">${recent.map(entryHtml).join('') || emptyHtml()}</div>
     ${examples}
@@ -519,6 +546,11 @@ function settingsView() {
     <button type="button" class="tour-link wide" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>
     <section class="set-group"><h3>${esc(u.sDrive)}</h3><div class="drive-slot">${driveSettingsHtml()}</div></section>
     <section class="set-group"><h3>${esc(u.sLanguage)}</h3><div class="set-card rows" role="radiogroup" aria-label="${esc(u.sLanguage)}">${langs}</div></section>
+    <section class="set-group"><h3>${esc(u.sShop)}</h3><div class="set-card shop-card">
+      <label class="set-label" for="shopName">${esc(u.shopName)}</label><input id="shopName" name="shopName" autocomplete="off" value="${esc(recall('bolkhata.shopName') || '')}">
+      <label class="set-label" for="upiId">${esc(u.upiId)}</label><input id="upiId" name="upiId" autocomplete="off" inputmode="email" placeholder="shop@upi" value="${esc(recall('bolkhata.upiId') || '')}">
+      <p class="set-hint">${esc(u.upiIdHint)}</p>
+      <div class="set-actions"><button type="button" class="set-btn" data-action="shop-save">${esc(u.saveShort)}</button></div></div></section>
     <section class="set-group"><h3>${esc(u.sListen)}</h3>${listenSettingsHtml()}</section>
     <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="toggle-sound" role="switch" aria-checked="${!app.muted}"><span>${esc(u.sSpeak)}</span><i class="switch" aria-hidden="true"></i></button></div>
       ${voiceSettingsHtml()}</section>
@@ -531,6 +563,17 @@ function settingsView() {
     <section class="set-group"><h3>${esc(u.sKhata)}</h3><div class="set-card rows">
       <button type="button" class="set-row danger" data-action="reset"><span>${esc(u.reset)}</span></button>
       <button type="button" class="set-row danger" data-action="empty"><span>${esc(u.empty)}</span></button></div></section>`;
+}
+
+// The WhatsApp reminder: what is owed, since when, and a link that opens the customer's UPI app.
+// WhatsApp does not make upi:// links tappable, so the link is an https page on this site (pay.html).
+function remindMessage(c, owed, days) {
+  const u = t();
+  const shop = recall('bolkhata.shopName') || '';
+  const vpa = recall('bolkhata.upiId') || '';
+  const base = (isNative() ? SITE : new URL('./', location.href).href).replace(/\/?$/, '/');
+  const link = vpa ? `${base}pay.html?${new URLSearchParams({ pa: vpa, pn: shop || 'BolKhata', am: (owed / 100).toFixed(2), tn: personName(c, 'en') })}` : '';
+  return u.remindText(personName(c, app.lang), money(owed), { days, shop, link });
 }
 
 function customersView() {
@@ -549,13 +592,17 @@ function customersView() {
     const b = bal.get(c.id);
     const text = b > 0 ? rupee(b) : b < 0 ? `${u.advance} ${rupee(-b)}` : u.owesNothing;
     const open = app.openCustomer === c.id;
+    const days = b > 0 ? L.udhaarAge(s, c.id, new Date()) : null;
+    const limit = L.limitOf(s, c.id);
+    const over = limit != null && b > limit;
+    const meta = [days != null ? u.daysOwed(days) : '', limit != null ? `${u.limitShort} ${rupee(limit)}` : ''].filter(Boolean).join(' · ');
     const remind = open && b > 0
-      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/${c.phone ? `91${c.phone}` : ''}?text=${encodeURIComponent(u.remindText(personName(c, app.lang), money(b)))}">${u.remind}</a>`
+      ? `<a class="remind" target="_blank" rel="noopener" href="https://wa.me/${c.phone ? `91${c.phone}` : ''}?text=${encodeURIComponent(remindMessage(c, b, days))}">${u.remind}</a>`
       : '';
     const history = open ? `<div class="history">${L.visibleEntries(s, { customerId: c.id, limit: 20 }).map(entryHtml).join('') || emptyHtml()}</div>` : '';
     return `<button type="button" class="person${open ? ' open' : ''}" data-customer="${c.id}" aria-expanded="${open}">
-        <span><span class="name">${esc(personName(c, app.lang))}</span><br><span class="area">${esc(placeName(c, app.lang))}</span></span>
-        <span class="bal ${b > 0 ? 'red' : 'green'}">${text}</span>
+        <span><span class="name">${esc(personName(c, app.lang))}</span><br><span class="area">${esc([placeName(c, app.lang), meta].filter(Boolean).join(' · '))}</span></span>
+        <span class="bal ${b > 0 ? 'red' : 'green'}">${text}${over ? `<small class="over">${esc(u.overLimit)}</small>` : ''}</span>
       </button>${remind}${history}`;
   }).join('')}</div>`;
 }
@@ -613,7 +660,21 @@ function stockView() {
       <input name="price" type="number" inputmode="decimal" min="0.5" step="0.5" required placeholder="₹" aria-label="${u.price}">
       <button type="submit">${u.add}</button>
     </form></details>
+    ${stockAttentionHtml()}
     <div class="list">${rows}</div>`;
+}
+
+function stockAttentionHtml() {
+  const s = app.state;
+  const u = t();
+  const short = L.shortages(s);
+  const recount = L.needsRecount(s);
+  if (!short.length && !recount.length) return '';
+  const row = (label, sub) => `<div class="att-row"><b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
+  return `<section class="stock-att">
+    ${short.length ? `<h3>${esc(u.toOrder)}</h3>${short.map((x) => row(itemName(x.item, app.lang), [x.customerId ? personName(L.findCustomer(s, x.customerId), app.lang) : '', x.times > 1 ? u.askedTimes(x.times) : ''].filter(Boolean).join(' · '))).join('')}` : ''}
+    ${recount.length ? `<h3>${esc(u.recount)}</h3>${recount.map((x) => row(itemName(x.item || L.findItem(s, x.itemId), app.lang), u.recountHint)).join('')}` : ''}
+  </section>`;
 }
 
 function todayView() {
@@ -670,6 +731,7 @@ let dockTimer = 0;
 function renderDock() {
   const u = t();
   const parts = [];
+  if (app.arrivalOffer) parts.push(`<div class="offer-btns"><button type="button" class="set-btn primary" data-action="offer-yes">${esc(u.yesSave)}</button><button type="button" class="set-btn" data-action="offer-no">${esc(u.noLeave)}</button></div>`);
   if (app.notice) parts.push(`<div class="notice">${esc(app.notice)}${app.noticeAction ? ` <button type="button" class="notice-btn" data-action="${esc(app.noticeAction.action)}">${esc(app.noticeAction.label)}</button>` : ''}</div>`);
   if (app.ignored) parts.push(`<div class="ignored" title="${esc(u.ignoredHint)}">${esc(u.ignored)}: “${esc(app.ignored)}”</div>`);
   if (app.heard) parts.push(`<div class="bubble heard"><small>${u.heard}</small>${esc(app.heard)}</div>`);
@@ -685,7 +747,7 @@ function renderDock() {
   $('status').textContent = hasRecognition() ? u.status[app.status] : u.noMic;
   // Nothing waiting on an answer: let the last exchange fade out instead of covering the list.
   clearTimeout(dockTimer);
-  if (!app.pending && !app.udhaarOffer && app.status === 'idle' && (app.reply || app.heard || app.notice)) {
+  if (!app.pending && !app.udhaarOffer && !app.arrivalOffer && app.status === 'idle' && (app.reply || app.heard || app.notice)) {
     dockTimer = setTimeout(() => {
       talk.classList.add('leaving');
       setTimeout(() => { talk.classList.remove('leaving'); Object.assign(app, { reply: '', heard: '', notice: '' }); renderDock(); }, 220);
@@ -783,6 +845,7 @@ function renderSheet() {
   const isReturn = req.intent === 'return';
   let html = `<h3>${isReturn ? u.returnTitle : u.confirmTitle}</h3>${req.heard ? `<p class="heard">“${esc(req.heard)}”</p>` : ''}`;
   // The money comes first, so the numbers to check are seen without scrolling the card.
+  if (d && req.intent === 'sale' && d.change > 0) html += `<p class="change-due">${esc(u.changeDue(rupee(d.change), rupee(d.tendered)))}</p>`;
   if (d && req.intent === 'sale') html += `<div class="totals"><div>${u.total}<b>${rupee(d.total)}</b>${d.discount ? `<small>${rupee(d.subtotal)} − ${rupee(d.discount)}</small>` : ''}</div><div>${u.paid}<b>${rupee(d.paid)}</b>${d.upiPaid != null && d.upiPaid < d.paid ? `<small>UPI ${rupee(d.upiPaid)} + ${rupee(d.paid - d.upiPaid)}</small>` : ''}</div><div class="${d.udhaar ? 'red' : ''}">${u.udhaar}<b>${rupee(d.udhaar)}</b></div></div>`;
   if (d && req.intent === 'payment') html += `<div class="totals"><div>${u.after}<b>${rupee(L.balanceOf(s, d.customerId) - d.amount)}</b></div></div>`;
   // Udhaar said by voice ("Sunita ka 300 udhaar likh do"): the amount and what they will owe.
@@ -835,7 +898,8 @@ function renderSheet() {
     html += `<div class="refund-row">${req.customer ? pick('udhaar', u.refundUdhaar) : ''}${pick('cash', u.refundCash)}</div>`;
   }
   if (req.intent === 'payment') html += payHowHtml(req);
-  if (req.intent === 'payment' || req.intent === 'udhaar_add') {
+  if (req.intent === 'set_limit') html += `<div class="totals"><div>${u.limitSet}<b>${req.amount != null ? rupee(req.amount) : '—'}</b></div><div>${u.balanceNow}<b>${d?.customerId ? rupee(L.balanceOf(s, d.customerId)) : '—'}</b></div></div>`;
+  if (req.intent === 'payment' || req.intent === 'udhaar_add' || req.intent === 'set_limit') {
     html += `<div class="field"><label for="cardAmount">${u.amount} (₹)</label><input id="cardAmount" type="number" inputmode="decimal" min="0" data-field="amount" value="${req.amount != null ? req.amount / 100 : ''}"></div>`;
   }
   if (req.intent === 'stock_in') {
@@ -918,6 +982,10 @@ function applyOutcome(out, { follow = true } = {}) {
     app.view = out.show.view;
     if (out.show.customerId) app.openCustomer = out.show.customerId;
   }
+  if (out.action === 'remind' && out.remind?.customerId) {
+    app.view = 'customers';
+    app.openCustomer = out.remind.customerId;
+  }
   render();
   return app.reply;
 }
@@ -980,6 +1048,11 @@ async function handleUtterance(text, { voice, follow = true }) {
   app.notice = '';
   app.spoke = true;
   if (app.udhaarOffer && !app.pending && await answerUdhaarOffer(heard)) return;
+  if (app.arrivalOffer && !app.pending) {
+    const yn = parseYesNo(heard).answer;
+    if (yn) { await answerArrivalOffer(yn === 'yes', heard); return; }
+    app.arrivalOffer = null;
+  }
   app.status = 'thinking';
   renderDock();
   const wasIdle = !app.pending;
@@ -1040,6 +1113,13 @@ async function announceArrival(arrival, { now = new Date() } = {}) {
   app.state = out.state;
   persist();
   app.reply = out.matched ? R.paymentArrived(nameFor(out.matched.customerId, lang), money(out.matched.amount)) : R.paymentNoSale(money(arrival.amount), arrival.payer);
+  if (!out.matched && out.offerPayment) {
+    app.arrivalOffer = { kind: 'offer', arrivalId: out.entry.id };
+    app.reply = R.offerPayment(nameFor(out.offerPayment.customerId, lang), money(out.offerPayment.amount));
+  } else if (!out.matched && out.combo?.length) {
+    app.arrivalOffer = { kind: 'combo', arrivalId: out.entry.id, entryIds: out.combo };
+    app.reply = R.combo(out.combo.map((id) => money(L.findEntry(app.state, id)?.paid ?? 0)));
+  }
   // The shop is not looking at the app: tell them on the phone's notification shade.
   if (document.hidden) notify(NOTE.upi, t().noteUpiTitle, app.reply).catch(() => {});
   render();
@@ -1092,6 +1172,26 @@ async function putOnUdhaar(entryId, heard = '') {
 }
 
 // "haan" / "nahi" to "…nahi aaye, udhaar mein daal doon?". Anything else is a new sentence.
+// "Suresh ne 800 UPI se diye, jama karun?" / "60 + 90 milakar?": haan saves it, nahi leaves it.
+async function answerArrivalOffer(yes, heard = '') {
+  const offer = app.arrivalOffer;
+  app.arrivalOffer = null;
+  const R = replies(app.lang);
+  if (yes) {
+    try {
+      const now = new Date();
+      app.state = (offer.kind === 'offer' ? acceptOffer(app.state, offer.arrivalId, { now, heard }) : acceptCombo(app.state, offer.arrivalId, offer.entryIds, { now, heard })).state;
+      persist();
+      app.reply = R.saved || t().done;
+    } catch (err) {
+      console.error(err);
+      app.reply = t().error;
+    }
+  } else app.reply = R.leftAsIs;
+  render();
+  await sayAloud(app.reply, app.lang);
+}
+
 async function answerUdhaarOffer(heard) {
   const offer = app.udhaarOffer;
   const yn = parseYesNo(heard);
@@ -1557,6 +1657,10 @@ document.addEventListener('click', (event) => {
   else if (action === 'drive-off') disconnectDrive();
   else if (action === 'edit-entry') editEntry(el.dataset.entry);
   else if (action === 'upi-got') markUpiReceived(el.dataset.entry);
+  else if (action === 'offer-yes') answerArrivalOffer(true);
+  else if (action === 'offer-no') answerArrivalOffer(false);
+  else if (action === 'how-paid') setHowPaidTap(el.dataset.entry, el.dataset.mode);
+  else if (action === 'shop-save') { const f = el.closest('.set-card'); remember('bolkhata.shopName', f.querySelector('[name=shopName]').value.trim()); remember('bolkhata.upiId', f.querySelector('[name=upiId]').value.trim()); app.reply = t().savedShop; renderView(); renderDock(); }
   else if (action === 'listen-online') { setPrivateListening(false); Object.assign(app, { notice: '', noticeAction: null }); startListening(); }
   else if (action === 'private-listen') { setPrivateListening(!privateListening()); app.speech = {}; renderView(); }
   else if (action === 'speech-install') installSpeech(el.dataset.lang).then((ok) => { app.speech[el.dataset.lang] = ok ? 'downloading' : app.speech[el.dataset.lang]; renderView(); });
@@ -1722,6 +1826,26 @@ document.addEventListener('keydown', (event) => {
   const row = event.target.closest?.('[data-open-entry]');
   if (row && (event.key === 'Enter' || event.key === ' ') && event.target === row) { event.preventDefault(); row.click(); }
 });
+
+// Cash / UPI / udhaar for a sale nobody said how it was paid. Udhaar needs a name: without one
+// on the sale, the card opens so the shopkeeper can pick the customer.
+function setHowPaidTap(id, mode) {
+  const e = L.findEntry(app.state, id);
+  if (!e) return;
+  if (mode === 'udhaar' && !e.customerId) {
+    editEntry(id);
+    if (app.pending) { app.pending.req.paidMode = 'none'; app.pending.req.paid = 0; app.pending.req.via = null; app.pending = refresh(app.state, app.pending); render(); }
+    return;
+  }
+  try {
+    app.state = L.setHowPaid(app.state, id, mode, { customerId: e.customerId, now: new Date() }).state;
+    persist();
+    app.openEntry = null;
+    render();
+  } catch (err) {
+    console.error(err);
+  }
+}
 
 // The owner says the UPI money did come (seen in the bank app): record it as an arrival
 // the owner reported, matched to this customer, so the line turns ✔.
