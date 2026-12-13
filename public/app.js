@@ -982,6 +982,18 @@ function renderView() {
   const bars = update + warning + alertBar;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
   $('view').dataset.view = app.view;
+  document.body.classList.toggle('in-setup', app.view === 'onboard');
+  // A new screen (or setup step) comes in with a short rise; re-renders of the same screen stay still.
+  const screenKey = app.view === 'onboard' ? `onboard:${app.onboard?.step}` : app.view;
+  if (screenKey !== app.lastScreen && !reduced()) {
+    app.lastScreen = screenKey;
+    const view = $('view');
+    view.classList.remove('enter');
+    void view.offsetWidth;
+    view.classList.add('enter');
+    clearTimeout(app.enterTimer);
+    app.enterTimer = setTimeout(() => view.classList.remove('enter'), 900);
+  } else app.lastScreen = screenKey;
   countUp($('view'), rupee);
   // A line was just written: bring it into sight so the shopkeeper sees it land.
   app.openAddItem = false;
@@ -1015,12 +1027,15 @@ function setOnboardStep(step) {
   if (!app.onboard) app.onboard = newOnboardState();
   // No Google client ID in this copy: there is nothing to connect, so the Drive screen is passed by.
   if (step === OB.DRIVE && !driveAvailable()) step = OB.ITEMS;
+  // The replies screen is gone from setup (spoken replies stay on; Settings changes it).
+  if (step === OB.REPLIES) step = (app.onboard.step ?? 0) > OB.REPLIES ? OB.UDHAAR : OB.SALE;
+  // Language is picked on the first screen, so its own screen is skipped too.
+  if (step === OB.LANG) step = (app.onboard.step ?? 0) > OB.LANG ? OB.START : OB.SHOP;
   Object.assign(app.onboard, { step, paused: false });
   remember(ONBOARD_STEP_KEY, JSON.stringify({ step, firstCustomerId: app.onboard.firstCustomerId }));
   app.view = 'onboard';
   render();
   $('view').scrollTop = 0;
-  speakOnboard();
 }
 
 function closeOnboard({ markDone = true, nextView = 'home' } = {}) {
@@ -1036,10 +1051,13 @@ function onboardView() {
   const ob = app.onboard || newOnboardState();
   const u = t();
   const o = u.ob;
-  const dots = Array.from({ length: SETUP_LAST + 1 }, (_, i) =>
+  // Only the screens the shopkeeper actually sees get a dot.
+  const shown = Array.from({ length: SETUP_LAST + 1 }, (_, i) => i).filter((i) => i !== OB.LANG && i !== OB.REPLIES && (i !== OB.DRIVE || driveAvailable()));
+  const dots = shown.map((i) =>
     `<span class="ob-dot${i === ob.step ? ' on' : i < ob.step ? ' done' : ''}"${i === ob.step ? ' aria-current="step"' : ''}></span>`).join('');
+  const back = ob.step > OB.START ? `<button type="button" class="ob-back" data-action="ob-back" aria-label="${esc(o.back)}" title="${esc(o.back)}">‹</button>` : '';
   const top = `<div class="ob-top">
-    <div class="ob-dots" role="status" aria-label="${ob.step + 1} / ${SETUP_LAST + 1}">${dots}</div>
+    <div class="ob-top-left">${back}<div class="ob-dots" role="status" aria-label="${shown.indexOf(ob.step) + 1} / ${shown.length}">${dots}</div></div>
     <div class="ob-top-actions">
       <button type="button" class="icon-btn ob-say" data-action="ob-speak" aria-label="${esc(o.listen)}" title="${esc(o.listen)}">${ICON.sound}</button>
       <button type="button" class="text-btn ob-skip" data-action="ob-skip">${esc(o.skip)}</button>
@@ -1047,7 +1065,18 @@ function onboardView() {
 
   let body = '';
   if (ob.step === OB.START) {
-    body = `<h2>${esc(o.step0Title)}</h2><p class="ob-body">${esc(o.step0Body)}</p>
+    const line = app.lang === 'en' ? 'Sunita took 2 kilo rice, paid by UPI' : app.lang === 'mr' ? 'सुनीताने 2 किलो तांदूळ घेतले, UPI ने' : 'सुनीता ने 2 किलो चावल लिया, UPI से';
+    // The screen is redrawn often; the hero keeps its own clock so its animation plays once, through.
+    app.heroStart ??= Date.now();
+    const e = ((Date.now() - app.heroStart) / 1000).toFixed(2);
+    const langPicks = [['hi', 'हिन्दी'], ['mr', 'मराठी'], ['en', 'English']];
+    body = `<div class="ob-langbar" role="radiogroup" aria-label="Language · भाषा">${langPicks.map(([code, label]) => `<button type="button" class="ob-langchip" role="radio" aria-checked="${app.lang === code}" data-action="ob-lang" data-ob-lang="${code}">${label}</button>`).join('')}</div>
+      <div class="ob-hero" aria-hidden="true" style="--e:-${e}s">
+        <div class="ob-orb"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span><svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z" fill="currentColor"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+        <p class="ob-said">“${esc(line)}”</p>
+        <div class="ob-receipt"><div><b>${esc(app.lang === 'en' ? 'Sunita' : 'सुनीता')}</b><small>${esc(app.lang === 'en' ? 'Rice 2 kg' : app.lang === 'mr' ? 'तांदूळ 2 किलो' : 'चावल 2 किलो')}</small></div><div class="ob-amt">₹120 <span class="ob-tick">✔</span></div></div>
+      </div>
+      <h2>${esc(o.step0Title)}</h2><p class="ob-body">${esc(o.step0Body)}</p>
       <div class="ob-stack">
         <button type="button" class="ob-big primary" data-action="ob-own">${esc(o.ownShop)}</button>
         <button type="button" class="ob-big" data-action="ob-demo">${esc(o.seeDemo)}</button>
@@ -1180,6 +1209,7 @@ function confirmExcelImport() {
   app.state = res.state;
   app.importPreview = null;
   app.importDone = persist() ? t().importDone(res.added, res.updated, res.stockEntries) : notSavedText();
+  if (app.onboard?.paused) { app.onboard.paused = false; setOnboardStep(OB.UDHAAR); return; }
   render();
 }
 
@@ -1224,13 +1254,13 @@ function renderDock() {
   mic.dataset.status = app.status;
   mic.disabled = !hasRecognition();
   mic.setAttribute('aria-label', u.status[app.status]);
-  $('status').textContent = hasRecognition() ? u.status[app.status] : u.noMic;
+  $('status').textContent = !hasRecognition() ? u.noMic : app.status === 'idle' ? '' : u.status[app.status];
   // Nothing waiting on an answer: let the last exchange fade out instead of covering the list.
   clearTimeout(dockTimer);
-  if (!app.pending && !app.udhaarOffer && !app.arrivalOffer && app.status === 'idle' && (app.reply || app.heard || app.notice)) {
+  if (!app.pending && !app.udhaarOffer && !app.arrivalOffer && !app.noticeAction && app.status === 'idle' && (app.reply || app.heard || app.notice)) {
     dockTimer = setTimeout(() => {
       talk.classList.add('leaving');
-      setTimeout(() => { talk.classList.remove('leaving'); Object.assign(app, { reply: '', heard: '', notice: '' }); renderDock(); }, 220);
+      setTimeout(() => { talk.classList.remove('leaving'); Object.assign(app, { reply: '', heard: '', notice: '', noticeAction: null }); renderDock(); }, 220);
     }, 4000);
   }
 }
@@ -1455,7 +1485,7 @@ function applyOutcome(out, { follow = true } = {}) {
   app.showExamples = Boolean(out.notUnderstood);
   // Auto mode stuck on English and the sentence made no sense: listen in Hindi next time.
   if (out.notUnderstood && app.langMode === 'auto' && app.lang === 'en') { app.lang = 'hi'; remember('bolkhata.lang', 'hi'); }
-  if (out.notUnderstood && !app.pending) app.view = 'home';
+  if (out.notUnderstood && !app.pending && app.view !== 'onboard') app.view = 'home';
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
   if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
   app.lastSavedId = out.saved ? out.state.entries.at(-1)?.id : null;
@@ -1634,7 +1664,8 @@ async function handleUtterance(text, { voice, follow = true }) {
   await sayAloud(reply, out.lang || app.lang);
   // Keep the conversation going hands-free: listen for the answer by itself.
   const p = app.pending;
-  if (voice && p && !p.idle && !p.card && canListen() && navigator.onLine) listenAfterPause();
+  const canHearNow = (privateListening() && !app.onlineOnce) || navigator.onLine;
+  if (voice && p && !p.idle && !p.card && canListen() && canHearNow) listenAfterPause();
   else autoResume();
 }
 
@@ -1882,19 +1913,25 @@ async function localReady(lang, known) {
   else if (status === 'unsupported') app.notice = u.speechOldBrowser;
   else app.notice = u.speechNoPack(names[lang] || lang);
   app.noticeAction = ['unsupported', 'unavailable'].includes(status) ? { action: 'listen-online', label: u.speechOnlineOnce } : null;
-  app.autoListen = false;
+  if (!app.noticeAction && app.autoListen) { app.autoListen = false; remember('bolkhata.autoListen', '0'); renderView(); }
   renderDock();
   return false;
 }
 
+let startingListen = false;
 async function startListening({ auto = false } = {}) {
   const u = t();
   if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
   if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
+  if (startingListen || app.listening || app.status === 'speaking') return;
   // "Listen online" once tapped lasts until the app is closed; private listening stays the saved choice.
   const local = privateListening() && !app.onlineOnce;
-  const hearIn = local ? await localLang(app.lang) : app.lang;
-  if (!hearIn) return;
+  let hearIn = app.lang;
+  if (local) {
+    startingListen = true;
+    try { hearIn = await localLang(app.lang); } finally { startingListen = false; }
+    if (!hearIn) return;
+  }
   if (!local && !navigator.onLine) { app.notice = u.network; renderDock(); return; }
   if (app.listening || app.status === 'speaking') return;
   stopSpeaking();
@@ -2206,13 +2243,13 @@ document.addEventListener('click', (event) => {
   // "This time" means this time: private listening stays on, so the next tap is private again.
   else if (action === 'listen-online') { app.onlineOnce = true; Object.assign(app, { notice: '', noticeAction: null }); startListening(); }
   else if (action === 'offline-only') { remember('bolkhata.offlineOnly', offlineOnly() ? '0' : '1'); renderView(); }
-  else if (action === 'private-listen') { setPrivateListening(!privateListening()); app.speech = {}; renderView(); }
+  else if (action === 'private-listen') { setPrivateListening(!privateListening()); app.onlineOnce = false; app.speech = {}; stopListening(); if (app.autoListen) autoResume(); renderView(); }
   else if (action === 'speech-install') installSpeech(el.dataset.lang).then((ok) => { app.speech[el.dataset.lang] = ok ? 'downloading' : app.speech[el.dataset.lang]; renderView(); });
   else if (action === 'auto-listen') { app.autoListen = !app.autoListen; remember('bolkhata.autoListen', app.autoListen ? '1' : '0'); if (app.autoListen) autoResume(); else stopListening(); renderView(); renderDock(); }
   else if (action === 'strict-wake') { app.strictWake = !app.strictWake; remember('bolkhata.strictWake', app.strictWake ? '1' : '0'); renderView(); }
   else if (action === 'pay-how') (app.cardEdits ||= new Set()).add('via'), editCard((req) => { const v = el.dataset.via; req.via = v === 'cash' ? null : v; if (v !== 'upi') req.upiPaid = null; });
   else if (action === 'voice-rate') { setVoiceRate(Number(el.dataset.rate)); renderView(); }
-  else if (action === 'voice-test') { stopSpeaking(); speak(t().voiceSample, app.lang); }
+  else if (action === 'voice-test') { stopListening(); stopSpeaking(); speak(t().voiceSample, app.lang); }
   else if (action === 'add-discount') editCard((req) => { req.discount = req.discount ?? 0; });
   else if (action === 'refund-udhaar') editCard((req) => { req.refund = 'udhaar'; });
   else if (action === 'refund-cash') editCard((req) => { req.refund = 'cash'; });
@@ -2228,6 +2265,11 @@ document.addEventListener('click', (event) => {
     closeOnboard();
   }
   else if (action === 'ob-speak') { speakOnboard(); }
+  else if (action === 'ob-back') {
+    let step = (app.onboard?.step ?? 1) - 1;
+    if (step === OB.DRIVE && !driveAvailable()) step = OB.SHOP;
+    setOnboardStep(Math.max(step, OB.START));
+  }
   else if (action === 'ob-next') { setOnboardStep(Math.min((app.onboard?.step ?? 0) + 1, SETUP_LAST)); }
   else if (action === 'ob-drive') { connectDriveInSetup(); }
   else if (action === 'ob-own') {
@@ -2241,7 +2283,8 @@ document.addEventListener('click', (event) => {
       app.state = L.emptyState();
       persist();
       Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
-      setOnboardStep(OB.LANG);
+      app.onboard = { ...newOnboardState(), langPicked: app.onboard?.langPicked };
+      setOnboardStep(app.onboard?.langPicked ? OB.SHOP : OB.LANG);
     }
   }
   else if (action === 'ob-demo') { remember(DEMO_SHOP, '1'); closeOnboard(); startPhoneTour(); }
@@ -2253,6 +2296,7 @@ document.addEventListener('click', (event) => {
       app.lang = code;
       remember('bolkhata.langMode', code);
       remember('bolkhata.lang', code);
+      if (app.onboard && app.onboard.step === OB.START) app.onboard.langPicked = true;
       render();
       speakOnboard();
     }
@@ -2277,9 +2321,9 @@ document.addEventListener('click', (event) => {
     app.onboard.voiceTry = true;
     stopSpeaking();
     render();
-    handleUtterance(VOICE_STOCK_EXAMPLE, { voice: false, follow: false });
+    startListening();
   }
-  else if (action === 'ob-resume') { setOnboardStep(app.state.items.length ? 4 : 3); }
+  else if (action === 'ob-resume') { setOnboardStep(app.state.items.length ? OB.UDHAAR : OB.ITEMS); }
   else if (action === 'ob-udhaar-add') {
     app.onboard.udhaarRows.push({ name: '', amount: '' });
     renderView();
@@ -2316,6 +2360,7 @@ document.addEventListener('click', (event) => {
   }
   else if (action === 'reply-mode') {
     app.replyMode = el.dataset.mode;
+    if (app.replyMode === 'voice' && app.muted) { app.muted = false; remember('bolkhata.muted', '0'); }
     remember('bolkhata.replyMode', app.replyMode);
     if (app.replyMode !== 'voice') stopSpeaking();
     renderHeader();
@@ -2556,6 +2601,14 @@ function removeEntry(id) {
 }
 
 $('mic').addEventListener('click', () => {
+  if (app.listening && app.autoListen) {
+    app.autoListen = false;
+    remember('bolkhata.autoListen', '0');
+    stopListening();
+    if (app.view === 'settings') renderView();
+    renderDock();
+    return;
+  }
   if (app.listening) {
     app.listening.stop();
     return;
@@ -2644,7 +2697,7 @@ window.addEventListener('offline', renderHeader);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
 render();
-if (app.onboard && app.view === 'onboard') speakOnboard();
+// Setup speaks only when the speaker button is tapped.
 if (new URLSearchParams(location.search).has('tour')) setTimeout(startPhoneTour, 600);
 
 // Install button. Android Chrome says when the app can be installed; we keep that

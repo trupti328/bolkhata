@@ -785,7 +785,11 @@ function confirmTurn(state, pending, heard, now) {
   if (yn.answer === 'yes' && !yn.hasDetails) {
     if (!pending.draft && pending.req.intent !== 'remove') return result(state, pending, R.tooManyQuestions, { card: true });
     // The shopkeeper just said "nahi": a "haan" now is not a yes to the card they rejected.
-    if (pending.rejected) return result(state, { ...pending, rejected: false }, `${readBack(state, pending.req, pending.draft)} ${R.confirm}`);
+    if (pending.rejected) {
+      const base = pending.req.correctionOf ? L.withoutEntry(state, pending.req.correctionOf) : state;
+      const preview = pending.req.intent === 'remove' ? state : buildDraft(base, pending.req).state;
+      return result(state, { ...pending, rejected: false }, `${readBack(preview, pending.req, pending.draft)} ${R.confirm}`);
+    }
     return commit(state, pending, now);
   }
 
@@ -942,7 +946,7 @@ export function commit(state, pending, now = new Date()) {
     const res = L.reverse(state, req.entryId, { now, heard: req.heard });
     return result(res.state, null, R.removed, { saved: res.entry });
   }
-  const built = buildDraft(state, req); // priced again against the shop as it is now
+  const built = buildDraft(state, req); // priced again against the shop as it is now (L.correct reverses the old entry itself)
   if (built.draft.type === 'set_price') {
     const next = L.setItemPrice(built.state, built.draft.itemId, built.draft.price).state;
     const item = itemOf(next, built.draft.itemId);

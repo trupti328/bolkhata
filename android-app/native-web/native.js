@@ -185,12 +185,19 @@
         var result = heard.map(function (text) { return { transcript: text, confidence: 0 }; });
         result.isFinal = true;
         if (self.onresult) self.onresult({ resultIndex: 0, results: [result] });
-        self._end();
+        // Hands-free: listen again at once instead of ending the session after every pause.
+        if (self.continuous && !self._stopped) setTimeout(function () { if (!self._stopped) self.start(); }, 250);
+        else self._end();
       })
       .catch(function (err) {
         var message = err && (err.message || err);
         console.log('BolKhata listen failed [' + (self._asked || self.lang) + ']: ' + message);
-        self._fail(chromeCode(message));
+        var code = chromeCode(message);
+        if (self.continuous && !self._stopped && (code === 'no-speech' || code === 'aborted')) {
+          setTimeout(function () { if (!self._stopped) self.start(); }, 400);
+          return;
+        }
+        self._fail(code);
       });
   };
 
