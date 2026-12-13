@@ -12,5 +12,6 @@
     "LocalNotifications": {
       "iconColor": "#7f1d1d"
     }
-  }
+  },
+  "loggingBehavior": "none"
 }

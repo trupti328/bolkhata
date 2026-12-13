@@ -1,0 +1,70 @@
+name: Android APK
+
+# On every merge to main: build the Android app and publish it as the latest GitHub release
+# (bolkhata.apk). The site's /bolkhata.apk link (vercel.json) always points at it, and the app
+# offers it when its build number is newer than the one installed.
+#
+# Signing: the APK must be signed with the same key as the one already on the phones and
+# trusted by Google for Drive sign-in. Put that key in the repo secret ANDROID_DEBUG_KEYSTORE
+# (base64 of ~/.android/debug.keystore). Without the secret, no APK is published.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      APK_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Signing key present?
+        id: key
+        env:
+          KEY: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -z "$KEY" ]; then echo "No ANDROID_DEBUG_KEYSTORE secret: skipping the APK."; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          mkdir -p ~/.android && echo "$KEY" | base64 -d > ~/.android/debug.keystore
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.ok == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - if: steps.key.outputs.ok == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.key.outputs.ok == 'true'
+        uses: android-actions/setup-android@v3
+      - name: Build the APK
+        if: steps.key.outputs.ok == 'true'
+        env:
+          VERCEL_PROJECT_PRODUCTION_URL: bolkhata-blond.vercel.app
+        run: |
+          node scripts/stamp-version.mjs
+          cd android-app
+          npm ci --no-audit --no-fund
+          npm test
+          npm run sync
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/bolkhata.apk"
+      - name: Publish as the latest release
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apk-${APK_BUILD}" bolkhata.apk --repo "$GITHUB_REPOSITORY" --latest \
+            --title "BolKhata Android, build ${APK_BUILD}" \
+            --notes "Built from ${GITHUB_SHA::7}. Download: https://bolkhata-blond.vercel.app/bolkhata.apk"

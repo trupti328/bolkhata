@@ -15,7 +15,22 @@ export { SITE };
 const plugins = () => globalThis.Capacitor?.Plugins || {};
 export const isNative = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
 // The Android app (APK), from the repository's latest GitHub release.
-export const APK_URL = 'https://github.com/trupti328/bolkhata/releases/latest/download/bolkhata.apk';
+export const APK_URL = `${SITE_BASE()}bolkhata.apk`;
+function SITE_BASE() { try { return SITE || new URL('./', location.href).href; } catch { return SITE; } }
+
+// In the Android app: is there a newer APK than the one installed? Only needed when the app's
+// Android part changed (new plugins, on-device speech); the screens update by themselves.
+// The installed build is versionName "1.0.<n>"; GitHub Actions tags each release "apk-<n>".
+export async function newerApk() {
+  if (!isNative()) return null;
+  try {
+    const mine = Number(String((await plugins().CapacitorUpdater?.getBuiltinVersion?.())?.version || '').split('.')[2] || 0);
+    const res = await fetch('https://api.github.com/repos/trupti328/bolkhata/releases/latest', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const latest = Number(String((await res.json()).tag_name || '').replace('apk-', '')) || 0;
+    return latest > mine ? latest : null;
+  } catch { return null; }
+}
 // An Android phone's browser (not the app itself): offer the APK, which hears on the phone and reads UPI alerts.
 export const androidBrowser = () => typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent) && !isNative();
 
@@ -73,7 +88,7 @@ export async function setNotes(on) {
   return ok;
 }
 
-export const NOTE = { update: 1, evening: 2, upi: 3, test: 4 };
+export const NOTE = { update: 1, evening: 2, upi: 3, test: 4, reply: 5 };
 
 // Show one now. A tag/id replaces the earlier one of the same kind instead of stacking.
 export async function notify(id, title, body) {

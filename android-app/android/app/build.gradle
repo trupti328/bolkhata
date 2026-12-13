@@ -7,8 +7,9 @@ android {
         applicationId "com.bolkhata.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // The build number comes from GitHub Actions (android-apk.yml); a laptop build is 1.
+        versionCode((System.getenv("APK_BUILD") ?: "1").toInteger())
+        versionName "1.0.${System.getenv("APK_BUILD") ?: "0"}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
