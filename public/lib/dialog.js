@@ -89,7 +89,7 @@ export function respondParsed(state, heard, p, { now = new Date(), lang = 'hi' }
 function start(state, heard, now, lang, p) {
   const R = replies(lang);
   const base = { ai: Boolean(p.ai), payAll: Boolean(p.payAll), udhaarAmount: p.udhaarAmount ?? null, billTotal: p.billTotal ?? null, intent: p.intent, customer: p.customer, lines: p.lines.map((l) => ({ ...l })), paidMode: p.paidMode, paid: p.paid, amount: p.amount, cost: p.cost, supplier: p.supplier || null, via: p.via || null, expiry: null, heard, lang,
-    discount: p.discount ?? null, discountMode: p.discountMode ?? null, upiPaid: p.upiPaid ?? null, cashPaid: p.cashPaid ?? null, refund: p.refund ?? null,
+    discount: p.discount ?? null, discountMode: p.discountMode ?? null, discountPercent: p.discountPercent ?? null, upiPaid: p.upiPaid ?? null, cashPaid: p.cashPaid ?? null, refund: p.refund ?? null,
     tendered: p.tendered ?? null, period: p.period ?? null };
 
   // Two people in one sentence: never put one person's goods or money on another.
@@ -504,6 +504,7 @@ export function buildDraft(state, req) {
       if (!(r.paidMode === 'amount' && r.paid < subtotal)) throw new L.LedgerError('discount_unknown');
       r = { ...r, discount: subtotal - r.paid, discountMode: null, paidMode: 'all', paid: null };
     }
+    if (r.discountMode === 'percent' && r.discountPercent) r = { ...r, discount: Math.round((subtotal * r.discountPercent) / 100), discountMode: null };
     const discount = r.discount || 0;
     const net = subtotal - discount;
     // "40 cash, baaki UPI": the UPI part is whatever the cash did not cover.

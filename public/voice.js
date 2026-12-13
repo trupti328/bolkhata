@@ -184,7 +184,8 @@ async function speakOnline(text, lang) {
 }
 
 export async function speak(text, lang) {
-  if (text && voiceChoice(lang) === AI_VOICE && speakUrl && navigator.onLine && await speakOnline(text, lang)) return true;
+  const offline = (() => { try { return localStorage.getItem('bolkhata.offlineOnly') === '1'; } catch { return false; } })();
+  if (text && !offline && voiceChoice(lang) === AI_VOICE && speakUrl && navigator.onLine && await speakOnline(text, lang)) return true;
   return speakOnDevice(text, lang);
 }
 

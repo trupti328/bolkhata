@@ -18,8 +18,10 @@ export function parseBankSms(text) {
   if (debit >= 0 && debit < credit) return null;
   const amount = amountIn(s);
   if (!amount) return null;
-  const ref = (s.match(/(?:upi\s*ref(?:\s*no)?|ref(?:\s*no)?|rrn|utr)[\s:.#-]*([0-9]{6,})/i) || [])[1] || null;
-  return { amount, payer: payerIn(s), ref };
+  const slash = s.match(/UPI\/(?:CR\/)?([0-9]{6,})\/([A-Za-z][A-Za-z .]{1,40}?)(?=\/|\s*(?:on|ref|avl|bal|-|\.\s|$))/i);
+  const ref = (s.match(/(?:upi\s*ref(?:\s*no)?|ref(?:\s*no)?|rrn|utr)[\s:.#-]*([0-9]{6,})/i) || [])[1] || slash?.[1] || null;
+  const payer = payerIn(s) || (slash ? slash[2].trim().replace(/\b\w+/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase()) : null);
+  return { amount, payer, ref };
 }
 
 // Several messages pasted or forwarded together: blank lines separate them;

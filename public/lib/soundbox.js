@@ -4,7 +4,7 @@
 import { amountIn } from './money-text.js';
 import { parseAmountAnswer } from './parser.js';
 
-const IN = /\b(prapt|praapt|received|recieved|jama|mile|mila)\b|प्राप्त|प्राप्‍त|जमा|मिले|मिला/i;
+const IN = /\b(prapt|praapt|received|recieved|jama|mile|mila|aaye|aaya|aayi|aye|aya)\b|प्राप्त|प्राप्‍त|जमा|मिले|मिला|आए|आये|आया/i;
 const APPS = [
   [/phone ?pe|फोनपे|फ़ोनपे|फोन पे/i, 'PhonePe'], [/paytm|pay ?tm|पेटीएम/i, 'Paytm'],
   [/google ?pay|g ?pay|गूगल पे|जीपे/i, 'Google Pay'], [/bharat ?pe|भारतपे|भारत पे/i, 'BharatPe'],

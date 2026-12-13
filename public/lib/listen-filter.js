@@ -16,8 +16,17 @@ import { parseUtterance, parseYesNo } from './parser.js';
 
 const WAKE = new Set(['khata', 'khaata', 'bolkhata', 'likho', 'likh', 'lihaa', 'liha', 'lihaaa', 'note'].map(phoneticKey));
 const WAKE_DEV = /^(खाता|खाते|बोलखाता|लिखो|लिख|लिहा)(?=[\s,.!?]|$)[\s,.!?]*/;
-const ENTRY = new Set(['sale', 'payment', 'return', 'stock_in', 'udhaar_add', 'correct_last', 'remove', 'set_price', 'remind', 'set_limit', 'not_given', 'show_khata', 'upi_arrival', 'bank_check', 'ask_expiry']);
-const KHATA_WORDS = new Set(['udhaar', 'udhar', 'baaki', 'baki', 'hisaab', 'hisab', 'khata', 'becha', 'bikri', 'sale', 'stock', 'jama', 'upi', 'kitna', 'kiti', 'kitne', 'munafa'].map(phoneticKey));
+const ENTRY = new Set(['sale', 'payment', 'return', 'stock_in', 'udhaar_add', 'set_price', 'remind', 'set_limit', 'not_given', 'show_khata', 'upi_arrival', 'bank_check']);
+// Fixing the last entry needs no name, goods or money: "pichla galat tha hatao".
+const FIX = new Set(['correct_last', 'remove']);
+// A deal was done: someone took, bought, sold, paid or owes. Goods or money named without one
+// of these ("tel bahut mehenga ho gaya", "500 ka chhutta dena") is shop talk, not an entry.
+const DEAL = new Set(['liya', 'li', 'liye', 'lia', 'aai', 'aae', 'aaee', 'ayi', 'aya', 'becha', 'bechi', 'beche', 'bika', 'biki', 'diya', 'diye', 'di', 'dia', 'dediya', 'dedo', 'ghetla', 'ghetle', 'ghetli', 'dile', 'dila', 'dili', 'vikla', 'vikle',
+  'took', 'bought', 'sold', 'gave', 'paid', 'udhaar', 'udhar', 'cash', 'nakad', 'upi', 'gpay', 'phonepe', 'paytm', 'aaya', 'aaye', 'aayi', 'aala', 'jama', 'wapas', 'vapas', 'return', 'kharida', 'mangaya',
+  'likho', 'likh', 'chadhao', 'daalo'].map(phoneticKey));
+const TOOK_AWAY = new Set(['gaya', 'gayi', 'gaye', 'gela', 'geli'].map(phoneticKey)); // "le gaya"
+const ASKING = new Set(['kitne', 'kitna', 'kitni', 'kahan', 'kaha', 'kyun', 'kyu', 'kab', 'padega', 'padegi'].map(phoneticKey));
+const KHATA_WORDS = new Set(['udhaar', 'udhar', 'baaki', 'baki', 'hisaab', 'hisab', 'khata', 'becha', 'bika', 'bikri', 'sale', 'stock', 'jama', 'upi', 'munafa', 'gala', 'galla', 'kamai', 'dhanda', 'grahak'].map(phoneticKey));
 const NO_WORDS = new Set(['nahi', 'nahin', 'nai', 'na', 'nako', 'no', 'radd', 'cancel', 'chhodo', 'rehne'].map(phoneticKey));
 
 const words = (text) => tokenize(text).map((t) => t.key);
@@ -59,8 +68,14 @@ export function hearOrIgnore(heard, state, { pending = null, strict = false, las
   const p = parseUtterance(text, state);
   const named = p.customer?.status === 'matched' || p.customer?.status === 'ambiguous';
   const goods = (p.lines || []).some((l) => l.itemId || l.spoken);
-  const money = p.amount != null || p.paidMode === 'amount' || p.paid > 0;
-  if (ENTRY.has(p.intent) && (named || goods || money)) return { accept: true, text, reason: 'entry' };
+  const money = p.amount != null || p.paidMode === 'amount' || p.paid > 0 || /\d/.test(text);
+  if (FIX.has(p.intent)) return { accept: true, text, reason: 'fix' };
+  const deal = keys.some((k, i) => DEAL.has(k) || (TOOK_AWAY.has(k) && ['le', 'lekar', 'ghevun'].map(phoneticKey).includes(keys[i - 1])));
+  const asking = keys.some((k) => ASKING.has(k));
+  // An entry: a known customer named, or a deal word with goods, money or a name, and no question.
+  if (!asking && (ENTRY.has(p.intent) || p.intent === 'unknown') && ((named && (goods || money || deal)) || (deal && (goods || money || p.customer)))) {
+    return { accept: true, text, reason: 'entry' };
+  }
   if (String(p.intent).startsWith('ask_') && (named || keys.some((k) => KHATA_WORDS.has(k)))) return { accept: true, text, reason: 'question' };
   return { accept: false, text, reason: 'chatter' };
 }
@@ -114,6 +129,7 @@ export function createEar({ now = () => Date.now() } = {}) {
         return verdict;
       }
       // Not an entry yet: keep the start of one for the next piece; let other talk pass by.
+      if (words(segment).length > 5) held = null; // long other talk: the half-sentence was not finished
       if (alone.reason !== 'echo' && looksLikeStart(segment, state)) {
         held = { text: held ? `${held.text} ${segment}` : segment, at: t };
         return { accept: false, text: segment, reason: 'held' };

@@ -21,6 +21,9 @@ export function parsePaymentAlert({ app = '', title = '', text = '' } = {}) {
   const ref = (s.match(/(?:ref(?:\s*no)?|utr|rrn)[\s:.#-]*([0-9]{6,})/i) || [])[1] || null;
   // Title and text are separate lines on the phone: read the payer from each on its own,
   // so "Received ₹1 from Anish Kumar" + "Money added to your bank account" stays "Anish Kumar".
-  const payer = payerIn(title) || payerIn(text);
+  // Google Pay puts the person's name alone in the title ("Sunita Deshmukh" / "Paid you ₹45").
+  const nameOnly = /^[\p{L} .']{3,40}$/u.test(title.trim()) && !/payment|received|paid|upi|alert|failed|credited|bank|money|google|phonepe|paytm/i.test(title)
+    ? title.trim() : null;
+  const payer = payerIn(title) || payerIn(text) || nameOnly;
   return { amount, payer, app: appName(`${app} ${s}`), ref };
 }
