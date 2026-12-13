@@ -11,7 +11,7 @@
 import { activeEntries } from './ledger.js';
 import { buildDigest, dayKey, dayFromKey } from './digest.js';
 
-export const emptyNightly = () => ({ last: null, reports: [], told: [] });
+export const emptyNightly = () => ({ last: null, reports: [], told: [], cleared: [] });
 
 // The finished days that still need a report: every day after `last` up to yesterday,
 // at most `max` of them (the newest). The first run ever starts from the first entry,
@@ -59,3 +59,7 @@ export function runNightly(state, saved = emptyNightly(), { now = new Date(), ke
 // Alerts at `levels` not told before. The app notifies these, then calls markTold.
 export const untold = (saved, alerts, levels = ['high']) => alerts.filter((a) => levels.includes(a.level) && !(saved?.told || []).includes(a.id));
 export const markTold = (saved, ids, keep = 300) => ({ ...saved, told: [...ids, ...(saved?.told || []).filter((id) => !ids.includes(id))].slice(0, keep) });
+
+// The shopkeeper ticked an alert as handled: it leaves the Today tab for good.
+export const clearAlert = (saved, id, keep = 300) => ({ ...saved, cleared: [id, ...(saved?.cleared || []).filter((x) => x !== id)].slice(0, keep) });
+export const isCleared = (saved, id) => (saved?.cleared || []).includes(id);

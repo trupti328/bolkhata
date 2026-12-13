@@ -251,3 +251,38 @@ test('every alert kind has its words in Hindi, Marathi and English, with names f
   assert.match(note.body, /^This week ₹100/); // 13 Dec 2026 is a Sunday: the week line comes first
   assert.match(note.body, /⚠ Sunita Deshmukh owed ₹100/);
 });
+
+test('dashboard chart: 7 days, this month by day, this year by month', async () => {
+  const { series } = await import('../public/lib/digest.js');
+  const k = shop();
+  sale(k, at(7), { lines: [{ itemId: k.ids.rice, q: 2000 }], paid: 'all' }); // ₹100, Monday 7 Dec
+  sale(k, at(13), { lines: [{ itemId: k.ids.rice, q: 4000 }], paid: 'all' }); // ₹200, today
+  sale(k, new Date(2026, 4, 2), { lines: [{ itemId: k.ids.rice, q: 2000 }], paid: 'all' }); // May
+  const week = series(k.s, 'week', at(13));
+  assert.deepEqual(week.map((b) => b.sales / R), [100, 0, 0, 0, 0, 0, 200]);
+  assert.equal(week[6].current, true);
+  assert.equal(series(k.s, 'day', at(13)).length, 7);
+  const month = series(k.s, 'month', at(13));
+  assert.equal(month.length, 13);
+  assert.equal(month[6].sales, 100 * R);
+  const year = series(k.s, 'year', at(13));
+  assert.equal(year.length, 12);
+  assert.equal(year[4].sales, 100 * R);
+  assert.equal(year[11].sales, 300 * R);
+  assert.equal(year[11].current, true);
+  assert.equal(series(k.s, 'year', new Date(2026, 5, 10)).filter((b) => b.future).length, 6); // July–December still to come
+});
+
+test('a ticked alert stays cleared; every alert kind has a short title in all three languages', async () => {
+  const { clearAlert, isCleared } = await import('../public/lib/nightly.js');
+  const { DASH_TEXT, DIGEST_TEXT, alertFigure } = await import('../public/lib/digest-text.js');
+  let saved = clearAlert(emptyNightly(), 'overpaid:e5');
+  saved = clearAlert(saved, 'overpaid:e5');
+  assert.deepEqual(saved.cleared, ['overpaid:e5']);
+  assert.equal(isCleared(saved, 'overpaid:e5'), true);
+  assert.equal(isCleared(saved, 'upiwrong:e6'), false);
+  for (const lang of ['hi', 'mr', 'en']) assert.deepEqual(Object.keys(DASH_TEXT[lang].title).sort(), Object.keys(DIGEST_TEXT.en.k).sort(), lang);
+  assert.equal(alertFigure({ amount: 1000 * R, extra: 900 * R }), 900 * R);
+  assert.equal(alertFigure({ amount: 900 * R, diff: 810 * R }), 810 * R);
+  assert.equal(DASH_TEXT.en.small(1), '1 small thing');
+});
