@@ -1427,8 +1427,8 @@ async function startListening({ auto = false } = {}) {
   const u = t();
   if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
   if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
+  // "Listen online" once tapped lasts until the app is closed; private listening stays the saved choice.
   const local = privateListening() && !app.onlineOnce;
-  app.onlineOnce = false;
   const hearIn = local ? await localLang(app.lang) : app.lang;
   if (!hearIn) return;
   if (!local && !navigator.onLine) { app.notice = u.network; renderDock(); return; }

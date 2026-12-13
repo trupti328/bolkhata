@@ -52,3 +52,19 @@ test('bank SMS "via UPI/<ref>/<NAME>" keeps the reference and the payer', () => 
 test('soundbox "GPay par 1,250 rupaye aaye"', () => {
   assert.deepEqual(parseSoundbox('GPay par 1,250 rupaye aaye'), { amount: 125000, app: 'Google Pay' });
 });
+
+// Neon's cold review (13 Dec): four sentences that saved wrong money.
+test('"de do, sau rupaye diye" is 100 paid, not "do sau"', () => {
+  assert.match(say('सुनीता को ढाई किलो चीनी दे दो, सौ रुपये दिए बाकी उधार').say, /100 मिले/);
+});
+test('Marathi stock with "रुपयांची" keeps the cost', () => {
+  assert.equal(parseUtterance('पाच किलो साखर शंभर रुपयांची आली', shop(), { now: NOW }).cost, 10000);
+});
+test('"1000 mein se 300 aa gaya" is a payment of 300', () => {
+  const p = parseUtterance('Suresh ka 1000 mein se 300 aa gaya, baaki 700 likho', shop(), { now: NOW });
+  assert.equal(p.intent, 'payment');
+  assert.equal(p.amount, 30000);
+});
+test('"it was 200 not 300" corrects to 200', () => {
+  assert.equal(parseUtterance('Cancel Suresh last entry, it was 200 not 300', shop(), { now: NOW }).correction.paid, 20000);
+});
