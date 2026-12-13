@@ -78,6 +78,37 @@ export function listen(lang, { onInterim, onResult, onError, onEnd }, { local = 
   return { stop: () => rec.stop(), abort: () => rec.abort() };
 }
 
+// Hands-free: keep listening across sentences, pauses and other people talking. Each
+// finished stretch of speech comes to onSegment (up to three guesses); partial words to onInterim.
+// The browser ends a session after a long silence; the app starts a new one.
+export function listenLive(lang, { onInterim, onSegment, onError, onEnd }, { local = false } = {}) {
+  const rec = new Recognition();
+  if (local) {
+    if (!('processLocally' in rec) && typeof Recognition.available !== 'function') throw new Error('local-unsupported');
+    rec.processLocally = true;
+  }
+  rec.lang = LOCALE[lang] || 'hi-IN';
+  rec.interimResults = true;
+  rec.continuous = true;
+  rec.maxAlternatives = 3;
+  let heardAny = false;
+  rec.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const res = event.results[i];
+      if (res.isFinal) {
+        const guesses = Array.from(res).map((a) => a.transcript.trim()).filter(Boolean);
+        if (guesses.length) { heardAny = true; onSegment(guesses); }
+      } else interim += res[0].transcript;
+    }
+    if (interim) onInterim(interim);
+  };
+  rec.onerror = (event) => onError(event.error);
+  rec.onend = () => onEnd(heardAny);
+  rec.start();
+  return { stop: () => rec.stop(), abort: () => rec.abort() };
+}
+
 let voices = [];
 function loadVoices() {
   voices = window.speechSynthesis.getVoices();

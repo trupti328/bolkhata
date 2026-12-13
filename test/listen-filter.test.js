@@ -40,3 +40,42 @@ test("the app's own read-back coming back through the mic is ignored", () => {
   const said = 'सुनीता देशमुख: चावल 2 किलो। कुल 120, पूरा उधार। सही है?';
   assert.equal(hear('सुनीता देशमुख चावल 2 किलो कुल 120 पूरा उधार सही है', { lastSaid: said }).reason, 'echo');
 });
+
+import { createEar } from '../public/lib/listen-filter.js';
+
+test('a sentence in two pieces, with other talk in between, is joined', () => {
+  let clock = 0;
+  const ear = createEar({ now: () => clock });
+  assert.equal(ear.hear('Sunita ne', shop).reason, 'held');
+  clock += 1500;
+  assert.equal(ear.hear('bhaiya ek minute ruko', shop).accept, false, 'other talk passes by');
+  clock += 1500;
+  const r = ear.hear('do kilo chawal liya udhaar', shop);
+  assert.equal(r.accept, true);
+  assert.match(r.text, /^Sunita ne do kilo chawal liya udhaar$/);
+});
+
+test('the same entry said again (not heard the first time) is a repeat, not a second sale', () => {
+  let clock = 0;
+  const ear = createEar({ now: () => clock });
+  assert.equal(ear.hear('Meena ne 50 diye', shop).accept, true);
+  clock += 8000;
+  assert.equal(ear.hear('Meena ne pachas diye', shop).reason, 'repeat');
+  clock += 40000;
+  assert.equal(ear.hear('Meena ne 50 diye', shop).accept, true, 'much later it is a new entry');
+});
+
+test('a held start is dropped after a while', () => {
+  let clock = 0;
+  const ear = createEar({ now: () => clock });
+  ear.hear('Ramesh Gupta ne', shop);
+  clock += 10000;
+  assert.equal(ear.hear('namaste', shop).accept, false);
+});
+
+test('answers while a card is open are never treated as repeats', () => {
+  const ear = createEar({ now: () => 0 });
+  const pending = { kind: 'confirm', req: { intent: 'sale' } };
+  assert.equal(ear.hear('haan', shop, { pending }).accept, true);
+  assert.equal(ear.hear('haan', shop, { pending }).accept, true);
+});
