@@ -149,6 +149,12 @@ export function tokenize(text) {
   // Chrome splits payment-app names into two words: "फोन पे", "जी पे", "पे टीएम".
   t = t.replace(/फोन\s+पे/g, 'फोनपे').replace(/जी\s+पे/g, 'जीपे').replace(/पे\s+टी\s?एम/g, 'पेटीएम');
   t = transliterate(t).toLowerCase();
+  // Brand names that contain a number or one of the app's own words ("5 Star", "7 Up",
+  // "All Out") are one word, so "ek 5 Star" is one chocolate, not five stars.
+  t = t.replace(/\b(?:5|five|faiv|phaaiv|phaiv)\s*(?:star|staar)\b/g, 'fivestar')
+    .replace(/\b(?:7|seven|sevan)\s*(?:up|ap|aap)\b/g, 'sevenup')
+    .replace(/\b(?:7|seven|sevan)\s*o\s*(?:clock|klok|klock)\b/g, 'sevenoclock')
+    .replace(/\b(?:all|ol|aal|ol)\s*(?:out|aaut|aut|aout)\b/g, 'allout');
   t = t.replace(/(\d),(?=\d{2,3}\b)/g, '$1'); // 1,200 and 1,20,000
   t = t.replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2'); // 2kg -> 2 kg
   t = t.replace(/[^a-z0-9.\s]/g, ' ').replace(/(?<![0-9])\.|\.(?![0-9])/g, ' ');

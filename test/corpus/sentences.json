@@ -6940,5 +6940,122 @@
       }
     },
     "twinOf": "Meena ne 3 packet biscuit liye, 20 UPI baaki cash"
+  },
+  {
+    "text": "Ramesh Gupta ne ek All Out liya",
+    "lang": "hi",
+    "then": [
+      "40",
+      "cash"
+    ],
+    "expect": {
+      "save": {
+        "customer": "Ramesh Gupta",
+        "total": 40,
+        "paid": 40,
+        "udhaar": 0,
+        "bal": {}
+      }
+    },
+    "source": "gaps fixed 12-13 morning"
+  },
+  {
+    "text": "रमेश गुप्ता ने एक ऑल आउट लिया",
+    "lang": "hi",
+    "then": [
+      "40",
+      "कैश"
+    ],
+    "expect": {
+      "save": {
+        "customer": "Ramesh Gupta",
+        "total": 40,
+        "paid": 40,
+        "udhaar": 0,
+        "bal": {}
+      }
+    },
+    "twinOf": "Ramesh Gupta ne ek All Out liya",
+    "source": "gaps fixed 12-13 morning [Devanagari]"
+  },
+  {
+    "text": "Ramesh Gupta ne ek 5 Star liya",
+    "lang": "hi",
+    "then": [
+      "10",
+      "cash"
+    ],
+    "expect": {
+      "save": {
+        "customer": "Ramesh Gupta",
+        "total": 10,
+        "paid": 10,
+        "udhaar": 0,
+        "bal": {}
+      }
+    },
+    "source": "gaps fixed 12-13 morning"
+  },
+  {
+    "text": "रमेश गुप्ता ने एक फाइव स्टार लिया",
+    "lang": "hi",
+    "then": [
+      "10",
+      "कैश"
+    ],
+    "expect": {
+      "save": {
+        "customer": "Ramesh Gupta",
+        "total": 10,
+        "paid": 10,
+        "udhaar": 0,
+        "bal": {}
+      }
+    },
+    "twinOf": "Ramesh Gupta ne ek 5 Star liya",
+    "source": "gaps fixed 12-13 morning [Devanagari]"
+  },
+  {
+    "text": "Sunita ne 2 kilo chawal liya",
+    "lang": "hi",
+    "then": [
+      "Meena ne 3 packet biscuit liye, 20 PhonePe se baaki cash"
+    ],
+    "expect": {
+      "save": {
+        "customer": "Meena Joshi",
+        "total": 30,
+        "paid": 30,
+        "upiPaid": 20,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "biscuit": -3
+        }
+      }
+    },
+    "source": "gaps fixed 12-13 morning"
+  },
+  {
+    "text": "सुनीता ने 2 किलो चावल लिया",
+    "lang": "hi",
+    "then": [
+      "मीना ने 3 पैकेट बिस्किट लिए, 20 फोनपे से बाकी कैश"
+    ],
+    "expect": {
+      "save": {
+        "customer": "Meena Joshi",
+        "total": 30,
+        "paid": 30,
+        "upiPaid": 20,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "biscuit": -3
+        }
+      }
+    },
+    "twinOf": "Sunita ne 2 kilo chawal liya",
+    "source": "gaps fixed 12-13 morning [Devanagari]"
   }
 ]

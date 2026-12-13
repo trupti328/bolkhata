@@ -1,5 +1,16 @@
 {
   "appId": "com.bolkhata.app",
   "appName": "BolKhata",
-  "webDir": "www"
+  "webDir": "www",
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "appReadyTimeout": 15000,
+      "resetWhenUpdate": true
+    },
+    "LocalNotifications": {
+      "iconColor": "#7f1d1d"
+    }
+  }
 }

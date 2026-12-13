@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "installCommand": "",
-  "buildCommand": "node scripts/stamp-version.mjs",
+  "installCommand": "npm ci --prefix android-app --omit=dev --ignore-scripts --no-audit --no-fund",
+  "buildCommand": "node scripts/stamp-version.mjs && node scripts/app-bundle.mjs",
   "outputDirectory": "public"
 }

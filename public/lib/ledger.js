@@ -120,7 +120,7 @@ export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, 
   const split = upiPaid > 0;
   return {
     type: 'sale', customerId, lines: priced, subtotal, ...(discount > 0 ? { discount } : {}), total, paid, udhaar,
-    ...((split || (via === 'upi' && paid > 0)) ? { via: 'upi' } : {}), ...(split ? { upiPaid } : {}),
+    ...((split || (via === 'upi' && paid > 0)) ? { via: 'upi' } : via === 'card' && paid > 0 ? { via: 'card' } : {}), ...(split ? { upiPaid } : {}),
   };
 }
 
@@ -146,7 +146,7 @@ export function quotePayment(state, { customerId, amount, via }) {
   if (!Number.isInteger(amount) || amount <= 0) throw new LedgerError('bad_amount', amount);
   const owed = balanceOf(state, customerId);
   // Paying more than is owed is allowed (an advance) but flagged so the app can ask first.
-  return { type: 'payment', customerId, amount, advance: Math.max(0, amount - Math.max(owed, 0)), ...(via === 'upi' ? { via } : {}) };
+  return { type: 'payment', customerId, amount, advance: Math.max(0, amount - Math.max(owed, 0)), ...(via === 'upi' || via === 'card' ? { via } : {}) };
 }
 
 // Udhaar with no goods named: "Sunita ka 50 udhaar likh do" (an old debt, or a loan).
@@ -328,19 +328,21 @@ export function isSameDay(iso, now) {
 // "Today's sales" is the value of goods sold today (after any discount), paid or on udhaar.
 // Returns are their own number: they never reduce sales. A cash refund lowers cash.
 export function dayStats(state, now = new Date()) {
-  const stats = { sales: 0, cash: 0, upi: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0 };
+  const stats = { sales: 0, cash: 0, upi: 0, card: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0 };
   for (const e of activeEntries(state)) {
     if (!isSameDay(e.at, now)) continue;
     if (e.type === 'sale') {
       stats.sales += e.total;
       const upi = upiOf(e);
       stats.upi += upi;
-      stats.cash += e.paid - upi;
+      const card = e.via === 'card' ? e.paid : 0;
+      stats.card += card;
+      stats.cash += e.paid - upi - card;
       stats.newUdhaar += e.udhaar;
       stats.discounts += e.discount || 0;
       stats.saleCount += 1;
     } else if (e.type === 'payment') {
-      if (e.via === 'upi') stats.upi += e.amount; else stats.cash += e.amount;
+      if (e.via === 'upi') stats.upi += e.amount; else if (e.via === 'card') stats.card += e.amount; else stats.cash += e.amount;
       stats.paymentCount += 1;
     } else if (e.type === 'return') {
       stats.returns += e.amount;

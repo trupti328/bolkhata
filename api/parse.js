@@ -4,6 +4,7 @@
 // It is a public address, so it only answers this app's own pages, and each visitor gets a
 // limited number of tries (kept per server instance: a brake, not a guarantee).
 import { llmConfigured, parseWithLlm } from '../llm.js';
+import { allowedOrigin, cors } from './_origin.js';
 
 const LIMIT = 30; // tries per visitor
 const WINDOW_MS = 10 * 60 * 1000; // in 10 minutes
@@ -17,15 +18,12 @@ function tooMany(ip, now = Date.now()) {
   return recent.length > LIMIT;
 }
 
-// A browser always says which page sent the request; only our own pages may ask.
-function fromOurPage(req) {
-  const origin = req.headers.origin;
-  if (!origin) return false;
-  try { return new URL(origin).host === req.headers.host; } catch { return false; }
-}
+// A browser always says which page sent the request; only our own pages and the Android app may ask.
+const fromOurPage = (req) => Boolean(allowedOrigin(req));
 
 export default async function handler(req, res) {
   res.setHeader('cache-control', 'no-store');
+  if (cors(req, res)) return undefined;
   if (req.method !== 'POST') return res.status(405).json({ ok: false, reason: 'method_not_allowed' });
   if (!fromOurPage(req)) return res.status(403).json({ ok: false, reason: 'not_allowed' });
   if (!llmConfigured()) return res.status(200).json({ ok: false, reason: 'key_not_set' });
