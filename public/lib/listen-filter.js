@@ -64,3 +64,62 @@ export function hearOrIgnore(heard, state, { pending = null, strict = false, las
   if (String(p.intent).startsWith('ask_') && (named || keys.some((k) => KHATA_WORDS.has(k)))) return { accept: true, text, reason: 'question' };
   return { accept: false, text, reason: 'chatter' };
 }
+
+// ---------- a stream of speech (hands-free) ----------
+// In a shop a sentence comes in pieces: "Sunita ne..." (someone else talks) "...do kilo chawal
+// liya". And it gets said twice when the other person did not hear. The ear:
+//   - joins a piece that looks like the start of an entry with what comes next (within 6 s),
+//     even if other talk came in between;
+//   - drops an entry heard again within 30 s (a repeat, not a second sale);
+//   - passes everything else to hearOrIgnore.
+const HOLD_MS = 6000;
+const REPEAT_MS = 30000;
+const LEDGER_WORDS = new Set(['liya', 'li', 'liye', 'diya', 'di', 'diye', 'udhaar', 'udhar', 'wapas', 'vapas', 'aaya', 'aayi', 'gaya', 'becha', 'kilo', 'packet', 'litre', 'rupaye', 'rupay', 'upi', 'cash', 'ghetla', 'ghetle', 'dile', 'dila'].map(phoneticKey));
+
+// Who, what and how much: two sentences with the same signature are the same entry.
+function signature(text, state) {
+  const p = parseUtterance(text, state);
+  const lines = (p.lines || []).map((l) => `${l.itemId || l.spoken || ''}:${l.q ?? ''}`).sort().join(',');
+  return [p.intent, p.customer?.id || '', lines, p.amount ?? '', p.paid ?? ''].join('|');
+}
+
+function looksLikeStart(text, state) {
+  const p = parseUtterance(text, state);
+  if (p.customer || (p.lines || []).length || p.amount != null) return true;
+  return words(text).some((k) => LEDGER_WORDS.has(k));
+}
+
+export function createEar({ now = () => Date.now() } = {}) {
+  let held = null; // { text, at }
+  const recent = []; // { sig, at }
+  return {
+    hear(segment, state, opts = {}) {
+      const t = now();
+      if (held && t - held.at > HOLD_MS) held = null;
+      const alone = hearOrIgnore(segment, state, opts);
+      const joined = held ? hearOrIgnore(`${held.text} ${segment}`, state, opts) : null;
+      let verdict = joined?.accept ? joined : alone;
+      if (verdict.accept && joined?.accept && alone.accept) {
+        // Both work: keep the piece alone if the held start was a different entry.
+        verdict = joined.text.length > alone.text.length && signature(alone.text, state) !== signature(joined.text, state) ? joined : alone;
+      }
+      if (verdict.accept) {
+        held = null;
+        if (!opts.pending) {
+          const sig = signature(verdict.text, state);
+          while (recent.length && t - recent[0].at > REPEAT_MS) recent.shift();
+          if (recent.some((r) => r.sig === sig)) return { accept: false, text: verdict.text, reason: 'repeat' };
+          recent.push({ sig, at: t });
+        }
+        return verdict;
+      }
+      // Not an entry yet: keep the start of one for the next piece; let other talk pass by.
+      if (alone.reason !== 'echo' && looksLikeStart(segment, state)) {
+        held = { text: held ? `${held.text} ${segment}` : segment, at: t };
+        return { accept: false, text: segment, reason: 'held' };
+      }
+      return alone;
+    },
+    forget() { held = null; recent.length = 0; },
+  };
+}

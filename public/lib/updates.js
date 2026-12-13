@@ -14,6 +14,10 @@ import { SITE } from './site-config.js';
 export { SITE };
 const plugins = () => globalThis.Capacitor?.Plugins || {};
 export const isNative = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
+// The Android app (APK), from the repository's latest GitHub release.
+export const APK_URL = 'https://github.com/trupti328/bolkhata/releases/latest/download/bolkhata.apk';
+// An Android phone's browser (not the app itself): offer the APK, which hears on the phone and reads UPI alerts.
+export const androidBrowser = () => typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent) && !isNative();
 
 // Tell the updater this version started fine. Without it, the updater puts the last good
 // version back after a few seconds (its guard against a broken update).
