@@ -185,7 +185,9 @@ async function speakOnline(text, lang) {
 
 export async function speak(text, lang) {
   const offline = (() => { try { return localStorage.getItem('bolkhata.offlineOnly') === '1'; } catch { return false; } })();
-  if (text && !offline && voiceChoice(lang) === AI_VOICE && speakUrl && navigator.onLine && await speakOnline(text, lang)) return true;
+  // The natural AI voice is the default when the server has one; a phone voice the owner picked wins.
+  const choice = voiceChoice(lang) || (speakUrl ? AI_VOICE : '');
+  if (text && !offline && choice === AI_VOICE && speakUrl && navigator.onLine && await speakOnline(text, lang)) return true;
   return speakOnDevice(text, lang);
 }
 

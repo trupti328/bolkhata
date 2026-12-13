@@ -653,9 +653,9 @@ h2 { font-size: 12.5px; letter-spacing: 0.02em; color: #57534e; }
   background: radial-gradient(120% 90% at 50% 0%, #fbeeee 0%, #f8f2ef 55%, var(--bg) 100%); overflow: hidden; }
 .ob-orb { position: relative; display: grid; place-items: center; width: 78px; height: 78px; border-radius: 50%; background: var(--brand); color: #fff; box-shadow: 0 10px 30px rgba(127, 29, 29, 0.35); }
 .ob-orb svg { position: relative; z-index: 1; width: 32px; height: 32px; }
-.ob-orb .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(127, 29, 29, 0.35); animation: ring 2.4s var(--ease) var(--e, 0s) infinite; }
+.ob-orb .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(127, 29, 29, 0.35); animation: orb-ring 2.4s var(--ease) var(--e, 0s) infinite; }
 .ob-orb .r2 { animation-delay: calc(var(--e, 0s) + 0.8s); } .ob-orb .r3 { animation-delay: calc(var(--e, 0s) + 1.6s); }
-@keyframes ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.1); opacity: 0; } }
+@keyframes orb-ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.1); opacity: 0; } }
 .ob-said { margin: 0; max-width: 300px; font-size: 17px; line-height: 1.4; font-weight: 500; text-align: center; color: var(--ink);
   clip-path: inset(0 100% 0 0); animation: say 1.6s steps(28, end) calc(var(--e, 0s) + 0.5s) forwards; }
 @keyframes say { to { clip-path: inset(0 0 0 0); } }
@@ -685,3 +685,15 @@ h2 { font-size: 12.5px; letter-spacing: 0.02em; color: #57534e; }
 .ob-langbar { display: flex; gap: 6px; margin: 14px 0 0; padding: 4px; border-radius: 999px; background: var(--soft); }
 .ob-langchip { flex: 1; min-height: 40px; border: 0; border-radius: 999px; background: transparent; color: #57534e; font: inherit; font-size: 15px; font-weight: 600; }
 .ob-langchip[aria-checked="true"] { background: var(--surface); color: var(--brand); box-shadow: 0 1px 3px rgba(24, 24, 27, 0.14); }
+
+/* Less chrome: the header is one line; the dock has no idle hint row (the box says it). */
+.tagline { display: none; }
+.top { padding-top: 8px; padding-bottom: 8px; }
+.status:empty { display: none; }
+.dock { padding: 8px 12px 8px; }
+/* Setup is its own screen: no dock or tabs under it, and a back arrow beside the dots. */
+body.in-setup .dock, body.in-setup .tabs { display: none; }
+body.in-setup.ob-with-dock .dock { display: grid; }
+.ob-back { min-width: 40px; min-height: 40px; margin-left: -8px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); font-size: 22px; line-height: 1; }
+.ob-back:hover { background: var(--soft); }
+.ob-top-left { display: flex; align-items: center; gap: 6px; }

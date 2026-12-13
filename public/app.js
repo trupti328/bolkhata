@@ -982,6 +982,7 @@ function renderView() {
   const bars = update + warning + alertBar;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
   $('view').dataset.view = app.view;
+  document.body.classList.toggle('in-setup', app.view === 'onboard');
   // A new screen (or setup step) comes in with a short rise; re-renders of the same screen stay still.
   const screenKey = app.view === 'onboard' ? `onboard:${app.onboard?.step}` : app.view;
   if (screenKey !== app.lastScreen && !reduced()) {
@@ -1026,12 +1027,15 @@ function setOnboardStep(step) {
   if (!app.onboard) app.onboard = newOnboardState();
   // No Google client ID in this copy: there is nothing to connect, so the Drive screen is passed by.
   if (step === OB.DRIVE && !driveAvailable()) step = OB.ITEMS;
+  // The replies screen is gone from setup (spoken replies stay on; Settings changes it).
+  if (step === OB.REPLIES) step = (app.onboard.step ?? 0) > OB.REPLIES ? OB.UDHAAR : OB.SALE;
+  // Language is picked on the first screen, so its own screen is skipped too.
+  if (step === OB.LANG) step = (app.onboard.step ?? 0) > OB.LANG ? OB.START : OB.SHOP;
   Object.assign(app.onboard, { step, paused: false });
   remember(ONBOARD_STEP_KEY, JSON.stringify({ step, firstCustomerId: app.onboard.firstCustomerId }));
   app.view = 'onboard';
   render();
   $('view').scrollTop = 0;
-  speakOnboard();
 }
 
 function closeOnboard({ markDone = true, nextView = 'home' } = {}) {
@@ -1047,10 +1051,13 @@ function onboardView() {
   const ob = app.onboard || newOnboardState();
   const u = t();
   const o = u.ob;
-  const dots = Array.from({ length: SETUP_LAST + 1 }, (_, i) =>
+  // Only the screens the shopkeeper actually sees get a dot.
+  const shown = Array.from({ length: SETUP_LAST + 1 }, (_, i) => i).filter((i) => i !== OB.LANG && i !== OB.REPLIES && (i !== OB.DRIVE || driveAvailable()));
+  const dots = shown.map((i) =>
     `<span class="ob-dot${i === ob.step ? ' on' : i < ob.step ? ' done' : ''}"${i === ob.step ? ' aria-current="step"' : ''}></span>`).join('');
+  const back = ob.step > OB.START ? `<button type="button" class="ob-back" data-action="ob-back" aria-label="${esc(o.back)}" title="${esc(o.back)}">‹</button>` : '';
   const top = `<div class="ob-top">
-    <div class="ob-dots" role="status" aria-label="${ob.step + 1} / ${SETUP_LAST + 1}">${dots}</div>
+    <div class="ob-top-left">${back}<div class="ob-dots" role="status" aria-label="${shown.indexOf(ob.step) + 1} / ${shown.length}">${dots}</div></div>
     <div class="ob-top-actions">
       <button type="button" class="icon-btn ob-say" data-action="ob-speak" aria-label="${esc(o.listen)}" title="${esc(o.listen)}">${ICON.sound}</button>
       <button type="button" class="text-btn ob-skip" data-action="ob-skip">${esc(o.skip)}</button>
@@ -1246,7 +1253,7 @@ function renderDock() {
   mic.dataset.status = app.status;
   mic.disabled = !hasRecognition();
   mic.setAttribute('aria-label', u.status[app.status]);
-  $('status').textContent = hasRecognition() ? u.status[app.status] : u.noMic;
+  $('status').textContent = !hasRecognition() ? u.noMic : app.status === 'idle' ? '' : u.status[app.status];
   // Nothing waiting on an answer: let the last exchange fade out instead of covering the list.
   clearTimeout(dockTimer);
   if (!app.pending && !app.udhaarOffer && !app.arrivalOffer && app.status === 'idle' && (app.reply || app.heard || app.notice)) {
@@ -2250,6 +2257,11 @@ document.addEventListener('click', (event) => {
     closeOnboard();
   }
   else if (action === 'ob-speak') { speakOnboard(); }
+  else if (action === 'ob-back') {
+    let step = (app.onboard?.step ?? 1) - 1;
+    if (step === OB.DRIVE && !driveAvailable()) step = OB.SHOP;
+    setOnboardStep(Math.max(step, OB.START));
+  }
   else if (action === 'ob-next') { setOnboardStep(Math.min((app.onboard?.step ?? 0) + 1, SETUP_LAST)); }
   else if (action === 'ob-drive') { connectDriveInSetup(); }
   else if (action === 'ob-own') {
@@ -2667,7 +2679,7 @@ window.addEventListener('offline', renderHeader);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
 render();
-if (app.onboard && app.view === 'onboard') speakOnboard();
+// Setup speaks only when the speaker button is tapped.
 if (new URLSearchParams(location.search).has('tour')) setTimeout(startPhoneTour, 600);
 
 // Install button. Android Chrome says when the app can be installed; we keep that
