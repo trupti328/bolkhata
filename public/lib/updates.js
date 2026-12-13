@@ -27,7 +27,12 @@ function SITE_BASE() { try { return SITE || new URL('./', location.href).href; }
 export async function siteApkBuild() {
   try {
     const res = await fetch(`${SITE_BASE()}apk.json`, { cache: 'no-store' });
-    return res.ok ? Number((await res.json()).build) || 0 : 0;
+    // Only an APK a phone can install from the site counts. Today Play Protect blocks any app opened
+    // from a browser that reads notifications (payment alerts need that), so APKs go in by cable
+    // (android-app/BUILD.md) and apk.json says installable: false.
+    if (!res.ok) return 0;
+    const info = await res.json();
+    return info.installable ? Number(info.build) || 0 : 0;
   } catch { return 0; }
 }
 

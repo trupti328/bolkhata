@@ -5,7 +5,9 @@
 import { writeFileSync } from 'node:fs';
 
 const REPO = 'trupti328/bolkhata';
-const info = { build: 0 };
+// installable: false while Play Protect blocks a browser install (payment alerts read notifications);
+// the button and the in-app bar stay hidden, the file stays at /bolkhata.apk for cable installs.
+const info = { build: 0, installable: false };
 try {
   // The newest release's tag (apk-<build>), from GitHub's redirect: no API rate limit.
   const head = await fetch(`https://github.com/${REPO}/releases/latest`, { redirect: 'manual' });
