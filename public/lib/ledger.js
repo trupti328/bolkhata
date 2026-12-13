@@ -192,7 +192,8 @@ export function quoteStockIn(state, { lines = [], cost = null }) {
   const clean = lines.map((line) => {
     if (!findItem(state, line.itemId)) throw new LedgerError('unknown_item', line.itemId);
     if (!Number.isInteger(line.q) || line.q <= 0) throw new LedgerError('bad_quantity', line);
-    return { itemId: line.itemId, q: line.q };
+    if (line.cost != null && (!Number.isInteger(line.cost) || line.cost < 0)) throw new LedgerError('bad_cost', line.cost);
+    return line.cost != null ? { itemId: line.itemId, q: line.q, cost: line.cost } : { itemId: line.itemId, q: line.q };
   });
   if (cost != null && (!Number.isInteger(cost) || cost < 0)) throw new LedgerError('bad_cost', cost);
   return { type: 'stock_in', lines: clean, cost };
@@ -203,7 +204,8 @@ export function quoteStockIn(state, { lines = [], cost = null }) {
 export function quoteStockCount(state, { itemId, counted }) {
   if (!findItem(state, itemId)) throw new LedgerError('unknown_item', itemId);
   if (!Number.isInteger(counted) || counted < 0) throw new LedgerError('bad_quantity', counted);
-  const before = stockLevels(state).get(itemId) || 0;
+  // Use the raw sum so counting an item that was sold before being counted lands on the exact count.
+  const before = rawStockLevels(state).map.get(itemId) || 0;
   return { type: 'stock_adjust', itemId, q: counted - before, counted, before };
 }
 
@@ -269,30 +271,40 @@ export function totalUdhaar(state) {
   return sum;
 }
 
-export function stockLevels(state) {
+function rawStockLevels(state) {
   const map = new Map(state.items.map((i) => [i.id, 0]));
+  const counted = new Set();
   const add = (id, q) => map.set(id, (map.get(id) || 0) + q);
   for (const e of activeEntries(state)) {
-    if (e.type === 'opening_stock') add(e.itemId, e.q);
-    else if (e.type === 'stock_in') e.lines.forEach((l) => add(l.itemId, l.q));
-    else if (e.type === 'stock_adjust') add(e.itemId, e.q);
+    if (e.type === 'opening_stock') { counted.add(e.itemId); add(e.itemId, e.q); }
+    else if (e.type === 'stock_in') e.lines.forEach((l) => { counted.add(l.itemId); add(l.itemId, l.q); });
+    else if (e.type === 'stock_adjust') { counted.add(e.itemId); add(e.itemId, e.q); }
     else if (e.type === 'sale') e.lines.forEach((l) => add(l.itemId, -l.q));
     else if (e.type === 'return') e.lines.forEach((l) => add(l.itemId, l.q));
   }
-  return map;
+  return { map, counted };
 }
 
-// The last price paid per unit of an item, from the newest stock entry that brought only
-// this item and said what it cost ("tees kilo cheeni aayi, 1170 rupaye ki" -> 3900 paise a kg).
-// A delivery of several items with one total cannot be split fairly, so it is skipped
-// rather than guessed. Like balances, it is worked out from entries, never stored.
+// Items with no opening_stock, stock_in or stock_adjust entry have no level (omitted from the map).
+export function stockLevels(state) {
+  const { map, counted } = rawStockLevels(state);
+  const levels = new Map();
+  for (const [id, q] of map) if (counted.has(id)) levels.set(id, q);
+  return levels;
+}
+
+// The last price paid per unit of an item, from the newest stock entry that knows this item's
+// cost (either a single-item delivery or a grouped entry carrying line.cost). A multi-item
+// delivery with only one shared total cannot be split fairly, so it is skipped.
 export function lastPurchase(state, itemId) {
   const active = activeEntries(state);
   for (let i = active.length - 1; i >= 0; i -= 1) {
     const e = active[i];
-    if (e.type !== 'stock_in' || !(e.cost > 0) || e.lines.length !== 1) continue;
-    const [line] = e.lines;
-    if (line.itemId === itemId && line.q > 0) return { perUnit: Math.round((e.cost * Q) / line.q), at: e.at, entryId: e.id, supplier: e.supplier || null };
+    if (e.type !== 'stock_in') continue;
+    const line = e.lines.find((l) => l.itemId === itemId && l.q > 0);
+    if (!line) continue;
+    const total = line.cost > 0 ? line.cost : (e.lines.length === 1 && e.cost > 0 ? e.cost : 0);
+    if (total > 0) return { perUnit: Math.round((total * Q) / line.q), at: e.at, entryId: e.id, supplier: e.supplier || null };
   }
   return null;
 }
@@ -311,7 +323,7 @@ export function latestExpiry(state, itemId) {
 export function lowStock(state) {
   const levels = stockLevels(state);
   return state.items
-    .filter((i) => levels.get(i.id) <= i.reorderAt * Q)
+    .filter((i) => levels.has(i.id) && levels.get(i.id) <= i.reorderAt * Q)
     .map((i) => ({ item: i, q: levels.get(i.id) }))
     .sort((a, b) => a.q / Math.max(a.item.reorderAt, 1) - b.q / Math.max(b.item.reorderAt, 1));
 }
@@ -497,7 +509,7 @@ export function shortages(state) {
 export function needsRecount(state) {
   const levels = stockLevels(state);
   return state.items
-    .filter((i) => levels.get(i.id) < 0)
+    .filter((i) => levels.has(i.id) && levels.get(i.id) < 0)
     .map((i) => ({ item: i, q: levels.get(i.id) }))
     .sort((a, b) => a.q - b.q);
 }

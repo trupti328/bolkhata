@@ -26,6 +26,8 @@ import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
 import { startTour } from './tour.js';
+import { parseImportRows, applyImport, buildTemplateCsv, CSV_READ, isCsvFile, stripBom } from './lib/import.js';
+import { ONBOARD_KEY, ONBOARD_STEP_KEY, VOICE_STOCK_EXAMPLE, isUntouchedSample, shouldOnboard, hasSkipFlag, readSetupProgress, addCustomerWithOpening, firstSaleExample } from './lib/onboarding.js';
 import { APK_URL, androidBrowser, newerApk, siteApkBuild, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
 
 const STORE = 'bolkhata.v1';
@@ -121,6 +123,10 @@ const app = {
   unsaved: false, // true while the latest khata is only in memory
   listening: null,
   openCustomer: null,
+  importPreview: null,
+  importDone: '',
+  openAddItem: false,
+  onboard: null,
 };
 const t = () => UI[app.lang];
 // ?demo=1 shows a small panel for stage demos: play a soundbox line, run a bank check.
@@ -133,6 +139,29 @@ app.problem = loaded.problem;
 // If even the first save failed (storage blocked), warn from the start.
 app.unsaved = app.locked || recall(STORE) === null;
 if (loaded.problem === 'keptAside') app.notice = t().keptAside;
+
+function newOnboardState() {
+  return { step: 0, paused: false, voiceTry: false, udhaarRows: [{ name: '', amount: '' }], firstCustomerId: null };
+}
+
+// Show first-open setup only on a fresh, untouched sample shop. Existing shops with real
+// entries are marked onboarded silently so they never see the setup screens.
+const savedOnboarded = recall(ONBOARD_KEY);
+// Setup that was under way when the app closed (first open or "Set up again") carries on from
+// the same screen; it is checked first, because "own shop" has already emptied the sample khata.
+const midSetup = readSetupProgress(recall(ONBOARD_STEP_KEY));
+if (midSetup && !app.locked) {
+  if (!hasSkipFlag(location.search)) {
+    app.onboard = { ...newOnboardState(), ...midSetup };
+    app.view = 'onboard';
+  }
+} else if (!savedOnboarded && !app.locked) {
+  if (!isUntouchedSample(app.state)) remember(ONBOARD_KEY, '1');
+  else if (shouldOnboard(app.state, savedOnboarded, location.search)) {
+    app.onboard = newOnboardState();
+    app.view = 'onboard';
+  }
+}
 
 // Save the khata and keep the warning on screen for as long as saving fails.
 function persist({ fromDrive = false } = {}) {
@@ -291,6 +320,7 @@ function notSavedText(lang = app.lang) {
 function render() {
   document.documentElement.lang = app.lang;
   document.body.dataset.view = app.view;
+  document.body.classList.toggle('ob-with-dock', Boolean(app.view === 'onboard' && app.onboard && (app.onboard.step === 6 || app.onboard.voiceTry)));
   renderHeader();
   renderView();
   renderSheet();
@@ -559,6 +589,7 @@ function settingsView() {
       <span>${esc(names[l])}${l === 'auto' ? `<small>${esc(u.autoHint)}</small>` : ''}</span><i class="radio" aria-hidden="true"></i></button>`).join('');
   return `<div class="set-head"><button type="button" class="back" data-tab="${app.lastView || 'home'}" aria-label="${esc(u.back)}">${ICON.back}</button><h2>${esc(u.settings)}</h2></div>
     <button type="button" class="tour-link wide" data-action="tour">${esc(u.tour)}<small>${esc(u.tourHint)}</small></button>
+    <button type="button" class="tour-link wide" data-action="setup-again">${esc(u.setupAgain)}<small>${esc(u.setupAgainHint)}</small></button>
     <section class="set-group"><h3>${esc(u.sDrive)}</h3><div class="drive-slot">${driveSettingsHtml()}</div></section>
     <section class="set-group"><h3>${esc(u.sLanguage)}</h3><div class="set-card rows" role="radiogroup" aria-label="${esc(u.sLanguage)}">${langs}</div></section>
     <section class="set-group"><h3>${esc(u.sShop)}</h3><div class="set-card shop-card">
@@ -601,6 +632,7 @@ function customersView() {
       <input name="name" required placeholder="${esc(u.customerName)}" aria-label="${esc(u.customerName)}">
       <input name="area" placeholder="${esc(u.areaOptional)}" aria-label="${esc(u.areaOptional)}">
       <input name="phone" type="tel" inputmode="numeric" placeholder="${esc(u.phoneOptional)}" aria-label="${esc(u.phoneOptional)}">
+      <input name="oldUdhaar" type="number" inputmode="decimal" min="0" step="any" placeholder="${esc(u.oldUdhaarOptional)}" aria-label="${esc(u.oldUdhaarOptional)}">
       <button type="submit">${u.add}</button>
     </form></details>`;
   return `<h2>${u.tabs.customers} · ${u.totalUdhaar} ${rupee(L.totalUdhaar(s))}</h2>${addBox}<div class="list">${people.map((c) => {
@@ -622,31 +654,80 @@ function customersView() {
   }).join('')}</div>`;
 }
 
+function excelImportHtml() {
+  const u = t();
+  const bar = `<div class="import-bar">
+    <button type="button" class="set-btn" data-action="import-pick">${esc(u.importExcel)}</button>
+    <a href="#" class="import-tpl" data-action="import-template">${esc(u.importTemplate)}</a>
+    <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" hidden>
+  </div>`;
+  const done = app.importDone ? `<p class="import-done">${esc(app.importDone)}</p>` : '';
+  const pv = app.importPreview;
+  if (!pv) return bar + done;
+  if (pv.loading) return `${bar}<section class="import-card"><p class="set-hint" style="margin:0">${esc(u.importLoading)}</p></section>`;
+  if (pv.error) {
+    return `${bar}<section class="import-card">
+      <div class="import-head"><b>${esc(pv.fileName || '')}</b><button type="button" class="text-btn" data-action="import-cancel">${esc(u.importClose)}</button></div>
+      <p class="import-err">${esc(pv.error)}</p></section>`;
+  }
+  const { ready, problems } = pv;
+  const added = ready.filter((r) => r.action === 'add').length;
+  const updated = ready.length - added;
+  const breakdown = u.importBreakdown(added, updated);
+  const probLine = (p) => `<li><b>${esc(u.importRow(p.row))}</b>: ${esc(p.reason)}</li>`;
+  const probHtml = problems.length ? `<ul class="import-probs">${problems.slice(0, 30).map(probLine).join('')}</ul>${problems.length > 30
+    ? `<details class="import-more"><summary>${esc(u.importMore(problems.length - 30))}</summary><ul class="import-probs">${problems.slice(30).map(probLine).join('')}</ul></details>` : ''}` : '';
+  const itemLine = (r) => {
+    const unit = UNIT_LABEL[r.unit]?.[app.lang] || r.unit;
+    const stock = r.stockQ > 0 ? ` · ${esc(qty(r.stockQ, r.unit, app.lang))}` : '';
+    const tag = r.action === 'update' ? ` <span class="import-tag">${esc(u.importUpdateTag)}</span>` : '';
+    const note = r.notes.length ? `<small>${esc(r.notes.join(' · '))}</small>` : '';
+    return `<li><span><b>${esc(r.name)}</b>${tag}${note}</span><span>${rupee(r.price)}/${esc(unit)}${stock}</span></li>`;
+  };
+  const noted = ready.filter((r) => r.notes.length);
+  const shown = noted.length ? [...new Set([...ready.slice(0, 6), ...noted])] : ready.slice(0, 8);
+  const readyHtml = shown.length ? `<ul class="import-list">${shown.slice(0, 30).map(itemLine).join('')}</ul>${ready.length > Math.min(shown.length, 30)
+    ? `<p class="set-hint" style="margin:6px 0 0">+ ${ready.length - Math.min(shown.length, 30)}</p>` : ''}` : '';
+  return `${bar}<section class="import-card" aria-live="polite">
+    <div class="import-head"><b>${esc(pv.fileName || '')}</b><button type="button" class="text-btn" data-action="import-cancel">${esc(u.importClose)}</button></div>
+    <div class="import-sum">
+      <span class="pill ${ready.length ? 'ok' : ''}">${esc(u.importReady(ready.length))}</span>
+      <span class="pill ${problems.length ? 'warn' : ''}">${esc(u.importProblems(problems.length))}</span>
+    </div>
+    ${breakdown ? `<p class="set-hint" style="margin:4px 0 0">${esc(breakdown)}</p>` : ''}
+    ${probHtml}${readyHtml}
+    <div class="set-actions">
+      <button type="button" class="set-btn primary" data-action="import-confirm"${ready.length ? '' : ' disabled'}>${esc(u.importBtn(ready.length))}</button>
+      <button type="button" class="set-btn" data-action="import-cancel">${esc(u.cancel)}</button>
+    </div></section>`;
+}
+
 function stockView() {
   const s = app.state;
   const u = t();
   const levels = L.stockLevels(s);
-  const ratio = (it) => levels.get(it.id) / Math.max(it.reorderAt * L.Q, 1);
-  const items = [...s.items].sort((a, b) => ratio(a) - ratio(b));
+  const ratio = (it) => (levels.has(it.id) ? levels.get(it.id) / Math.max(it.reorderAt * L.Q, 1) : Infinity);
+  const items = [...s.items].sort((a, b) => ratio(a) - ratio(b) || itemName(a, app.lang).localeCompare(itemName(b, app.lang)));
   const rows = items.map((it) => {
     const q = levels.get(it.id);
-    const low = q <= it.reorderAt * L.Q;
+    const counted = q != null;
+    const low = counted && q <= it.reorderAt * L.Q;
     const unit = UNIT_LABEL[it.unit][app.lang];
     const last = L.lastPurchase(s, it.id);
     const margin = last ? it.price - last.perUnit : 0;
     const bought = last ? `<div class="sub">${u.buy} ${rupee(last.perUnit)}/${unit} · ${margin >= 0 ? u.margin : u.loss} ${rupee(Math.abs(margin))}${last.supplier ? ` · ${esc(u.fromWho(last.supplier))}` : ''}</div>` : '';
-    const ex = q > 0 ? L.latestExpiry(s, it.id) : null;
+    const ex = counted && q > 0 ? L.latestExpiry(s, it.id) : null;
     const days = ex ? daysUntil(ex.expiry) : null;
     const expiry = ex ? `<div class="sub${days <= 30 ? ' expiring' : ''}">${u.expiry} ${esc(dateOf(ex.expiry, app.lang))}${days < 0 ? ` · ${u.expired}` : days <= 30 ? ` · ${u.expiresIn(days)}` : ''}</div>` : '';
     return `<div class="stock-item${low ? ' low' : ''}">
       <div><div class="name">${esc(itemName(it, app.lang))}</div>
       <div class="sub">${u.price} ${rupee(it.price)}/${unit}${it.reorderAt ? ` · ${u.reorderAt} ${qty(it.reorderAt * L.Q, it.unit, app.lang)}` : ''}</div>${bought}${expiry}</div>
-      <div class="left">${qty(q, it.unit, app.lang)}</div>
+      <div class="left${counted ? '' : ' uncounted'}">${counted ? qty(q, it.unit, app.lang) : esc(u.notCounted)}</div>
       <button type="button" class="edit-btn" data-edit-item="${it.id}" aria-label="${esc(u.edit)}" title="${esc(u.edit)}">${ICON.edit}</button>
     </div>${app.editItem === it.id ? `
     <form class="add-item edit-item" id="editItem" data-item="${it.id}" autocomplete="off">
       <label>${u.price} ₹/${unit}<input name="price" type="number" inputmode="decimal" min="0.01" step="any" required value="${it.price / 100}"></label>
-      <label>${u.count} (${unit})<input name="count" type="number" inputmode="decimal" min="0" step="any" required value="${q / L.Q}"></label>
+      <label>${u.count} (${unit})<input name="count" type="number" inputmode="decimal" min="0" step="any"${counted ? ` required value="${q / L.Q}"` : ` placeholder="${esc(u.notCounted)}"`}></label>
       <button type="submit">${u.saveShort}</button>
     </form>` : ''}`;
   }).join('');
@@ -658,7 +739,9 @@ function stockView() {
   const newName = known ? itemName(known, app.lang) : pre.name || '';
   const unitOptions = L.UNITS.map((x) => `<option value="${x}"${known && known.unit === x ? ' selected' : ''}>${UNIT_LABEL[x][app.lang]}</option>`).join('');
   const qValue = pre.q ? String(pre.q / L.Q) : '';
-  return `<h2>${u.tabs.stock}</h2>
+  const resume = app.onboard?.paused ? `<button type="button" class="ob-resume" data-action="ob-resume">${esc(u.ob.resume)}</button>` : '';
+  return `${resume}<h2>${u.tabs.stock}</h2>
+    ${excelImportHtml()}
     <details class="add-box"${pre.itemId ? ' open' : ''}><summary>${u.stockArrived}</summary>
     <form class="add-item" id="stockIn" autocomplete="off">
       <select name="stockItem" required aria-label="${u.item}"><option value="">${u.chooseItem}</option>${choose}</select>
@@ -668,7 +751,7 @@ function stockView() {
       <label class="wide date-label">${u.expiryOptional}<input name="expiry" type="date"></label>
       <button type="submit">${u.next}</button>
     </form></details>
-    <details class="add-box"${pre.name ? ' open' : ''}><summary>${u.addItem}</summary>
+    <details class="add-box"${pre.name || app.openAddItem ? ' open' : ''}><summary>${u.addItem}</summary>
     <form class="add-item" id="addItem" autocomplete="off">
       <input name="name" required placeholder="${u.itemName}" aria-label="${u.itemName}" value="${esc(newName)}">
       <select name="unit" aria-label="${u.unit}">${unitOptions}</select>
@@ -718,7 +801,7 @@ function versionText(u) {
 function renderView() {
   app.truth = reconcile(app.state);
   const added = fresh.see(app.state.entries.map((e) => e.id));
-  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView, settings: settingsView, inbox: inboxView };
+  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView, settings: settingsView, inbox: inboxView, onboard: onboardView };
   // Pinned at the top of every screen: a newer version to load, and the red "not saved" bar.
   const update = (app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '')
     + (app.newApk ? `<a class="update-bar" href="${APK_URL}">${esc(t().newApk)}</a>` : '');
@@ -728,7 +811,201 @@ function renderView() {
   $('view').dataset.view = app.view;
   countUp($('view'), rupee);
   // A line was just written: bring it into sight so the shopkeeper sees it land.
+  app.openAddItem = false;
   if (added.length) $('view').querySelector('.entry.fresh')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+}
+
+// ---------- first-open onboarding (screens 0 to 6) ----------
+
+function onboardSpokenText(step) {
+  const o = t().ob;
+  if (step === 0) return `${o.step0Title} ${o.step0Body}`;
+  if (step === 1) return o.step1Speak;
+  if (step === 2) return `${o.step2Title}. ${o.step2Body}`;
+  if (step === 3) return o.step3Title;
+  if (step === 4) return `${o.step4Title}. ${o.step4Body}`;
+  if (step === 5) return `${o.step5Title} ${o.step5Body}`;
+  const sample = firstSaleExample(app.state, app.lang, app.onboard?.firstCustomerId);
+  return `${o.step6Title}. ${sample}`;
+}
+
+function speakOnboard() {
+  if (!app.onboard || app.view !== 'onboard') return;
+  stopSpeaking();
+  if (app.muted || app.replyMode === 'silent' || !canSpeak()) return;
+  speak(onboardSpokenText(app.onboard.step), app.lang).catch(() => {});
+}
+
+function setOnboardStep(step) {
+  if (!app.onboard) app.onboard = newOnboardState();
+  Object.assign(app.onboard, { step, paused: false });
+  remember(ONBOARD_STEP_KEY, JSON.stringify({ step, firstCustomerId: app.onboard.firstCustomerId }));
+  app.view = 'onboard';
+  render();
+  $('view').scrollTop = 0;
+  speakOnboard();
+}
+
+function closeOnboard({ markDone = true, nextView = 'home' } = {}) {
+  if (markDone) remember(ONBOARD_KEY, '1');
+  try { localStorage.removeItem(ONBOARD_STEP_KEY); } catch { /* nothing kept, nothing to clear */ }
+  stopSpeaking();
+  app.onboard = null;
+  app.view = nextView;
+  render();
+}
+
+function onboardView() {
+  const ob = app.onboard || newOnboardState();
+  const u = t();
+  const o = u.ob;
+  const dots = Array.from({ length: 7 }, (_, i) =>
+    `<span class="ob-dot${i === ob.step ? ' on' : i < ob.step ? ' done' : ''}"${i === ob.step ? ' aria-current="step"' : ''}></span>`).join('');
+  const top = `<div class="ob-top">
+    <div class="ob-dots" role="status" aria-label="${ob.step + 1} / 7">${dots}</div>
+    <div class="ob-top-actions">
+      <button type="button" class="icon-btn ob-say" data-action="ob-speak" aria-label="${esc(o.listen)}" title="${esc(o.listen)}">${ICON.sound}</button>
+      <button type="button" class="text-btn ob-skip" data-action="ob-skip">${esc(o.skip)}</button>
+    </div></div>`;
+
+  let body = '';
+  if (ob.step === 0) {
+    body = `<h2>${esc(o.step0Title)}</h2><p class="ob-body">${esc(o.step0Body)}</p>
+      <div class="ob-stack">
+        <button type="button" class="ob-big primary" data-action="ob-own">${esc(o.ownShop)}</button>
+        <button type="button" class="ob-big" data-action="ob-demo">${esc(o.seeDemo)}</button>
+      </div>`;
+  } else if (ob.step === 1) {
+    const picks = [['hi', 'हिं'], ['mr', 'मरा'], ['en', 'EN']];
+    body = `<h2>${esc(o.step1Title)}</h2>
+      <div class="ob-langs" role="radiogroup" aria-label="${esc(u.sLanguage)}">
+        ${picks.map(([code, label]) => `<button type="button" class="ob-lang" role="radio" aria-checked="${app.lang === code}" data-action="ob-lang" data-ob-lang="${code}">${label}</button>`).join('')}
+      </div>
+      <div class="ob-foot"><button type="button" class="ob-big primary" data-action="ob-next">${esc(o.next)}</button></div>`;
+  } else if (ob.step === 2) {
+    body = `<form id="obShopForm" autocomplete="off">
+      <h2>${esc(o.step2Title)}</h2><p class="ob-body">${esc(o.step2Body)}</p>
+      <div class="set-card shop-card">
+        <label class="set-label" for="obShopName">${esc(u.shopName)}</label>
+        <input id="obShopName" name="shopName" placeholder="${esc(o.step2ShopPlaceholder)}" value="${esc(recall('bolkhata.shopName') || '')}">
+        <label class="set-label" for="obUpiId">${esc(u.upiId)}</label>
+        <input id="obUpiId" name="upiId" inputmode="email" placeholder="shop@upi" value="${esc(recall('bolkhata.upiId') || '')}">
+      </div>
+      <div class="ob-foot"><button type="submit" class="ob-big primary">${esc(o.next)}</button></div></form>`;
+  } else if (ob.step === 3) {
+    body = `<h2>${esc(o.step3Title)}</h2>
+      <div class="ob-ways">
+        <button type="button" class="ob-way" data-action="ob-way-excel"><b>📄 ${esc(o.wayExcel)}</b><small>${esc(o.wayExcelHint)}</small></button>
+        <div class="ob-way voice"><div><b>${esc(o.wayVoice)}</b><small>${esc(o.wayVoiceHint)}</small></div>
+          <button type="button" class="set-btn primary" data-action="ob-voice-stock">${esc(o.wayVoicePlay)}</button></div>
+        <button type="button" class="ob-way" data-action="ob-way-form"><b>${esc(o.wayForm)}</b><small>${esc(o.wayFormHint)}</small></button>
+        <button type="button" class="ob-way" data-action="ob-next"><b>${esc(o.wayLater)}</b><small>${esc(o.wayLaterHint)}</small></button>
+      </div>
+      ${ob.voiceTry ? `<div class="ob-foot"><button type="button" class="ob-big primary" data-action="ob-next">${esc(o.next)}</button></div>` : ''}`;
+  } else if (ob.step === 4) {
+    const rows = ob.udhaarRows.map((r, i) => `<div class="ob-udhaar-row">
+      <input type="text" data-ob-row="${i}" data-ob-field="name" placeholder="${esc(u.customerName)}" aria-label="${esc(u.customerName)}" value="${esc(r.name)}">
+      <input type="number" inputmode="decimal" min="0" step="any" data-ob-row="${i}" data-ob-field="amount" placeholder="${esc(o.udhaarAmount)}" aria-label="${esc(o.udhaarAmount)}" value="${esc(r.amount)}">
+      ${ob.udhaarRows.length > 1 ? `<button type="button" class="ob-del" data-action="ob-udhaar-del" data-ob-row="${i}" aria-label="${esc(o.removeRow)}">×</button>` : ''}
+    </div>`).join('');
+    body = `<form id="obUdhaarForm" autocomplete="off">
+      <h2>${esc(o.step4Title)}</h2><p class="ob-body">${esc(o.step4Body)}</p>
+      <div class="ob-udhaar-list">${rows}</div>
+      <button type="button" class="set-btn ob-add-row" data-action="ob-udhaar-add">${esc(o.udhaarAddRow)}</button>
+      <div class="ob-foot"><button type="submit" class="ob-big primary">${esc(o.next)}</button></div></form>`;
+  } else if (ob.step === 5) {
+    const voiceOn = app.replyMode === 'voice' && !app.muted;
+    body = `<h2>${esc(o.step5Title)}</h2><p class="ob-body">${esc(o.step5Body)}</p>
+      <div class="ob-stack" role="radiogroup" aria-label="${esc(u.replyHow)}">
+        <button type="button" class="ob-big choice" role="radio" aria-checked="${voiceOn}" data-action="ob-reply" data-mode="voice">${esc(o.voiceOn)}</button>
+        <button type="button" class="ob-big choice" role="radio" aria-checked="${!voiceOn}" data-action="ob-reply" data-mode="silent">${esc(o.voiceOff)}</button>
+      </div>
+      <div class="ob-foot"><button type="button" class="ob-big primary" data-action="ob-next">${esc(o.next)}</button></div>`;
+  } else {
+    const sample = firstSaleExample(app.state, app.lang, ob.firstCustomerId);
+    body = `<h2>${esc(o.step6Title)}</h2><p class="ob-body">${esc(o.step6Body)}</p>
+      <button type="button" class="ob-sample" data-action="ob-try-sale">“${esc(sample)}”</button>
+      <div class="ob-foot"><button type="button" class="ob-big primary" data-action="ob-finish">${esc(o.done)}</button></div>`;
+  }
+  return `<section class="onboard">${top}${body}</section>`;
+}
+
+// ---------- lazy Excel loader and import handlers ----------
+
+let xlsxPromise = null;
+function loadSheetJs() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (xlsxPromise) return xlsxPromise;
+  xlsxPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = './vendor/xlsx.mini.min.js';
+    script.onload = () => {
+      if (window.XLSX) resolve(window.XLSX);
+      else { xlsxPromise = null; reject(new Error('missing_xlsx')); }
+    };
+    script.onerror = () => { xlsxPromise = null; reject(new Error('missing_xlsx')); };
+    document.head.appendChild(script);
+  });
+  return xlsxPromise;
+}
+
+async function handleExcelFile(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  app.importDone = '';
+  app.importPreview = { fileName: file.name, loading: true, error: null, ready: [], problems: [] };
+  renderView();
+  let XLSX;
+  try {
+    XLSX = await loadSheetJs();
+  } catch {
+    app.importPreview = { fileName: file.name, loading: false, error: t().importNoLib, ready: [], problems: [] };
+    renderView();
+    return;
+  }
+  // The small SheetJS build has no reader for the old .xls format: say how to save it as .xlsx.
+  if (/\.xls$/i.test(file.name)) {
+    app.importPreview = { fileName: file.name, loading: false, error: t().importOldXls, ready: [], problems: [] };
+    renderView();
+    return;
+  }
+  try {
+    // A CSV goes in as text, cells kept as written (see CSV_READ in import.js).
+    const wb = isCsvFile(file.name, file.type)
+      ? XLSX.read(stripBom(await file.text()), CSV_READ)
+      : XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const first = wb.SheetNames[0];
+    const ws = first ? wb.Sheets[first] : null;
+    const rows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }) : [];
+    const parsed = parseImportRows(rows, app.state, { lang: app.lang });
+    app.importPreview = { fileName: file.name, loading: false, error: null, ...parsed };
+  } catch {
+    app.importPreview = { fileName: file.name, loading: false, error: t().importReadError, ready: [], problems: [] };
+  }
+  renderView();
+}
+
+function confirmExcelImport() {
+  const pv = app.importPreview;
+  if (!pv || !pv.ready.length) return;
+  const res = applyImport(app.state, pv.ready, { now: new Date() });
+  app.state = res.state;
+  app.importPreview = null;
+  app.importDone = persist() ? t().importDone(res.added, res.updated, res.stockEntries) : notSavedText();
+  render();
+}
+
+function downloadImportTemplate() {
+  const blob = new Blob([buildTemplateCsv()], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'bolkhata-items-template.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderTabs() {
@@ -1589,24 +1866,18 @@ function onCancel() {
 // Hindi and Marathi, with Latin letters made from it for English. A phone number lets the
 // WhatsApp reminder open the customer's own chat. A name already in the khata just opens it.
 function addCustomerFromForm(form) {
-  const raw = form.elements.name.value.trim().replace(/\s+/g, ' ');
-  if (!raw) return;
-  const local = hasDevanagari(raw) ? raw : '';
-  const name = tidyName(local ? transliterate(raw) : raw);
-  const same = app.state.customers.find((c) => c.name.toLowerCase() === name.toLowerCase() || (local && c.nameLocal === local));
-  if (same) {
-    app.openCustomer = same.id;
-    render();
-    return;
+  const res = addCustomerWithOpening(app.state, {
+    name: form.elements.name.value,
+    area: form.elements.area.value,
+    phone: form.elements.phone.value,
+    oldUdhaar: form.elements.oldUdhaar?.value ?? '',
+  }, { now: new Date() });
+  if (!res) return;
+  app.openCustomer = res.id;
+  if (!res.existing) {
+    app.state = res.state;
+    persist();
   }
-  const areaRaw = form.elements.area.value.trim().replace(/\s+/g, ' ');
-  const areaLocal = hasDevanagari(areaRaw) ? areaRaw : '';
-  const area = areaLocal ? tidyName(transliterate(areaRaw)) : areaRaw;
-  const phone = form.elements.phone.value.replace(/\D/g, '').slice(-10);
-  const { state, id } = L.addCustomer(app.state, { name, nameLocal: local, area, areaLocal, phone });
-  app.state = state;
-  app.openCustomer = id;
-  persist();
   render();
 }
 
@@ -1616,7 +1887,8 @@ async function editItemFromForm(form) {
   const item = L.findItem(app.state, form.dataset.item);
   if (!item) return;
   const price = Math.round(parseFloat(form.elements.price.value) * 100);
-  const counted = Math.round(parseFloat(form.elements.count.value) * L.Q);
+  const countRaw = form.elements.count.value.trim();
+  const counted = countRaw === '' ? null : Math.round(parseFloat(countRaw) * L.Q);
   const R = replies(app.lang);
   const said = [];
   let state = app.state;
@@ -1624,9 +1896,10 @@ async function editItemFromForm(form) {
     state = L.setItemPrice(state, item.id, price).state;
     said.push(R.priceSaved(itemName(item, app.lang), money(price), UNIT_LABEL[item.unit][app.lang]));
   }
-  if (counted >= 0) {
+  if (counted != null && Number.isFinite(counted) && counted >= 0) {
+    const hadRecord = L.hasStockRecord(state, item.id);
     const draft = L.quoteStockCount(state, { itemId: item.id, counted });
-    if (draft.q !== 0) {
+    if (draft.q !== 0 || !hadRecord) {
       state = L.record(state, draft, { now: new Date(), heard: '' }).state;
       said.push(t().countSaved);
     }
@@ -1758,6 +2031,83 @@ document.addEventListener('click', (event) => {
   else if (action === 'refund-cash') editCard((req) => { req.refund = 'cash'; });
   else if (action === 'remove-entry') removeEntry(el.dataset.entry);
   else if (action === 'tour') { app.view = 'home'; render(); startPhoneTour(); }
+  else if (action === 'setup-again') { stopListening(); app.pending = null; app.onboard = newOnboardState(); setOnboardStep(0); }
+  else if (action === 'import-pick') { $('excelFileInput')?.click(); }
+  else if (action === 'import-template') { event.preventDefault(); downloadImportTemplate(); }
+  else if (action === 'import-confirm') { confirmExcelImport(); }
+  else if (action === 'import-cancel') { app.importPreview = null; renderView(); }
+  else if (action === 'ob-skip' || action === 'ob-finish') { closeOnboard(); }
+  else if (action === 'ob-speak') { speakOnboard(); }
+  else if (action === 'ob-next') { setOnboardStep(Math.min((app.onboard?.step ?? 0) + 1, 6)); }
+  else if (action === 'ob-own') {
+    const hasOwnData = !isUntouchedSample(app.state) && (app.state.items.length || app.state.customers.length || app.state.entries.length);
+    if (!hasOwnData || window.confirm(t().emptyConfirm)) {
+      if (hasOwnData && app.drive.linked) disconnectDrive();
+      app.state = L.emptyState();
+      persist();
+      Object.assign(app, { pending: null, reply: '', heard: '', notice: '' });
+      setOnboardStep(1);
+    }
+  }
+  else if (action === 'ob-demo') { closeOnboard(); startPhoneTour(); }
+  else if (action === 'ob-lang') {
+    const code = el.dataset.obLang;
+    if (LANGS.includes(code)) {
+      stopListening();
+      app.langMode = code;
+      app.lang = code;
+      remember('bolkhata.langMode', code);
+      remember('bolkhata.lang', code);
+      render();
+      speakOnboard();
+    }
+  }
+  else if (action === 'ob-way-excel') {
+    app.onboard.paused = true;
+    app.view = 'stock';
+    app.importDone = '';
+    stopSpeaking();
+    render();
+    $('excelFileInput')?.click();
+  }
+  else if (action === 'ob-way-form') {
+    app.onboard.paused = true;
+    app.openAddItem = true;
+    app.view = 'stock';
+    stopSpeaking();
+    render();
+    $('addItem')?.elements.name.focus();
+  }
+  else if (action === 'ob-voice-stock') {
+    app.onboard.voiceTry = true;
+    stopSpeaking();
+    render();
+    handleUtterance(VOICE_STOCK_EXAMPLE, { voice: false, follow: false });
+  }
+  else if (action === 'ob-resume') { setOnboardStep(app.state.items.length ? 4 : 3); }
+  else if (action === 'ob-udhaar-add') {
+    app.onboard.udhaarRows.push({ name: '', amount: '' });
+    renderView();
+    const inputs = document.querySelectorAll('#obUdhaarForm [data-ob-field="name"]');
+    inputs[inputs.length - 1]?.focus();
+  }
+  else if (action === 'ob-udhaar-del') {
+    const idx = Number(el.dataset.obRow);
+    if (app.onboard.udhaarRows.length > 1) app.onboard.udhaarRows.splice(idx, 1);
+    renderView();
+  }
+  else if (action === 'ob-reply') {
+    const mode = el.dataset.mode === 'silent' ? 'silent' : 'voice';
+    app.replyMode = mode;
+    remember('bolkhata.replyMode', mode);
+    if (mode === 'voice') { app.muted = false; remember('bolkhata.muted', '0'); }
+    else stopSpeaking();
+    render();
+  }
+  else if (action === 'ob-try-sale') {
+    stopSpeaking();
+    handleUtterance(firstSaleExample(app.state, app.lang, app.onboard?.firstCustomerId), { voice: false, follow: false });
+  }
   else if (action === 'copy-link') {
     navigator.clipboard?.writeText(el.dataset.url).then(() => {
       app.copied = true;
@@ -2028,8 +2378,46 @@ $('sheet').addEventListener('input', (event) => {
   if (event.target.dataset.field === 'newName' && app.pending) applyTypedName(event.target.value);
 });
 
+function saveOnboardShop(form) {
+  remember('bolkhata.shopName', form.elements.shopName.value.trim());
+  remember('bolkhata.upiId', form.elements.upiId.value.trim());
+  setOnboardStep(3);
+}
+
+function saveOnboardUdhaar() {
+  let state = app.state;
+  let changed = false;
+  const now = new Date();
+  for (const row of app.onboard?.udhaarRows || []) {
+    const res = addCustomerWithOpening(state, { name: row.name, oldUdhaar: row.amount }, { now });
+    if (!res) continue;
+    if (!app.onboard.firstCustomerId) app.onboard.firstCustomerId = res.id;
+    if (!res.existing) {
+      state = res.state;
+      changed = true;
+    }
+  }
+  if (changed) {
+    app.state = state;
+    persist();
+  }
+  if (app.onboard) app.onboard.udhaarRows = [{ name: '', amount: '' }];
+  setOnboardStep(5);
+}
+
+document.addEventListener('change', (event) => {
+  if (event.target.id === 'excelFileInput') handleExcelFile(event.target);
+});
+
+document.addEventListener('input', (event) => {
+  const { obRow, obField } = event.target.dataset || {};
+  if (obRow !== undefined && obField && app.onboard?.udhaarRows[Number(obRow)]) {
+    app.onboard.udhaarRows[Number(obRow)][obField] = event.target.value;
+  }
+});
+
 document.addEventListener('submit', (event) => {
-  const forms = { addItem, addCustomer: addCustomerFromForm, stockIn: stockInFromForm, editItem: editItemFromForm };
+  const forms = { addItem, addCustomer: addCustomerFromForm, stockIn: stockInFromForm, editItem: editItemFromForm, obShopForm: saveOnboardShop, obUdhaarForm: saveOnboardUdhaar };
   const handle = forms[event.target.id];
   if (handle) {
     event.preventDefault();
@@ -2042,6 +2430,7 @@ window.addEventListener('offline', renderHeader);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
 render();
+if (app.onboard && app.view === 'onboard') speakOnboard();
 if (new URLSearchParams(location.search).has('tour')) setTimeout(startPhoneTour, 600);
 
 // Install button. Android Chrome says when the app can be installed; we keep that

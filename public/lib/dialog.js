@@ -205,7 +205,12 @@ function start(state, heard, now, lang, p) {
       if (p.lines.length) {
         // "cheeni kitni bachi hai": the exact amount for each item asked about.
         const items = p.lines.map((l) => itemOf(state, l.itemId));
-        const said = items.map((item) => R.stockItem(itemName(item, lang), qty(levels.get(item.id), item.unit, lang), levels.get(item.id) <= item.reorderAt * L.Q));
+        const said = items.map((item) => {
+          const have = levels.get(item.id);
+          return have == null
+            ? R.stockNotCounted(itemName(item, lang))
+            : R.stockItem(itemName(item, lang), qty(have, item.unit, lang), have <= item.reorderAt * L.Q);
+        });
         return result(state, null, said.join(' '), { show: { view: 'stock' } });
       }
       // "stock batao": a short summary aloud; the full list is on the Stock tab.
@@ -566,11 +571,11 @@ function readBackBody(s, req, draft) {
     // Selling more than the app thinks is on the shelf: still allowed (the count may be
     // off), but said out loud so a misheard quantity is caught before "haan".
     const levels = L.stockLevels(s);
-    const checked = draft.lines.map((l) => ({ item: itemOf(s, l.itemId), q: l.q, have: levels.get(l.itemId) ?? 0 }));
+    const checked = draft.lines.map((l) => ({ item: itemOf(s, l.itemId), q: l.q, have: levels.get(l.itemId) }));
     // An item at 0 (or below) that has a stock count on record is "not in stock, write it anyway?"; one with no
     // count at all (new, or never counted) has nothing to warn about.
-    const none = checked.filter((x) => x.have <= 0 && L.hasStockRecord(s, x.item.id));
-    const short = checked.filter((x) => x.have > 0 && x.q > x.have);
+    const none = checked.filter((x) => x.have != null && x.have <= 0);
+    const short = checked.filter((x) => x.have != null && x.have > 0 && x.q > x.have);
     const warn = [...none.map((x) => R.noStock(itemName(x.item, req.lang))),
       ...short.map((x) => R.moreThanStock(itemName(x.item, req.lang), qty(Math.max(x.have, 0), x.item.unit, req.lang)))].join(' ');
     // A new udhaar that takes the customer past their credit limit.

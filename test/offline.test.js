@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const source = readFileSync(join(PUBLIC, 'sw.js'), 'utf8');
 const listed = [...source.match(/const FILES = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+const optMatch = source.match(/const OPTIONAL_FILES = \[([\s\S]*?)\];/);
+const optional = optMatch ? [...optMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : [];
 
 test('every file the service worker saves exists', () => {
   for (const path of listed) {
@@ -23,7 +25,7 @@ test('every app file is saved for offline use', () => {
   const files = readdirSync(PUBLIC, { recursive: true })
     .map((f) => String(f).replaceAll('\\', '/'))
     .filter((f) => /\.(html|css|js|svg|png|webmanifest)$/.test(f) && f !== 'sw.js');
-  for (const f of files) assert.ok(listed.includes(`./${f}`), `public/${f} is missing from FILES in sw.js`);
+  for (const f of files) assert.ok(listed.includes(`./${f}`) || optional.includes(`./${f}`), `public/${f} is missing from FILES in sw.js`);
 });
 
 test('the start page is saved under both its names', () => {
