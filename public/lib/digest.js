@@ -326,3 +326,29 @@ function upiAlerts(state, { from, to, now, rules, add }) {
     add({ id: `twice:${b.id}`, kind: 'upi_twice', level: 'warn', at: b.at, payer: b.payer, amount: b.amount, minutes: Math.max(1, Math.round((ms(b.at) - ms(a.at)) / MIN)) });
   }
 }
+
+// ---------- the Today tab's chart ----------
+
+// Which comparison each period of the dashboard uses.
+export const PERIOD_COMPARE = { day: 'yesterday', week: 'week', month: 'month', year: 'year' };
+
+// The bars for a period, oldest first: [{ key, from, sales, bills, current, future }].
+//   day, week: the last 7 days (today is the current bar)
+//   month:     every day of this month so far
+//   year:      every month of this year (months still to come are empty and marked future)
+export function series(state, period = 'day', day = new Date()) {
+  const y = day.getFullYear();
+  const m = day.getMonth();
+  const d = day.getDate();
+  const bar = (key, from, to, current = false, future = false) => {
+    const s = future ? { sales: 0, saleCount: 0 } : rangeStats(state, from, to);
+    return { key, from, sales: s.sales, bills: s.saleCount, current, future };
+  };
+  if (period === 'year') {
+    return Array.from({ length: 12 }, (_, i) => bar(`m${i}`, midnight(y, i, 1), midnight(y, i + 1, 1), i === m, i > m));
+  }
+  if (period === 'month') {
+    return Array.from({ length: d }, (_, i) => bar(dayKey(new Date(y, m, i + 1)), midnight(y, m, i + 1), midnight(y, m, i + 2), i + 1 === d));
+  }
+  return Array.from({ length: 7 }, (_, i) => bar(dayKey(new Date(y, m, d - 6 + i)), midnight(y, m, d - 6 + i), midnight(y, m, d - 5 + i), i === 6));
+}
