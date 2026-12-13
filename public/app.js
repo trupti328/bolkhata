@@ -24,6 +24,9 @@ import { MODES, LANGS, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
+import { buildDigest, dayFromKey } from './lib/digest.js';
+import { runNightly, untold, markTold, emptyNightly } from './lib/nightly.js';
+import { DIGEST_TEXT, alertText, pctText, nightNote, weekdayOf } from './lib/digest-text.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
 import { startTour } from './tour.js';
 import { parseImportRows, applyImport, buildTemplateCsv, CSV_READ, isCsvFile, stripBom } from './lib/import.js';
@@ -172,18 +175,57 @@ function persist({ fromDrive = false } = {}) {
   return !app.unsaved;
 }
 
-// The 9 pm reminder (Android app): today's sales, UPI not seen yet, and new udhaar.
+// The 9 pm reminder (Android app): today's sales against yesterday (the week on Sundays, the
+// month on its last day), UPI not seen yet, new udhaar, and the loudest alerts. Worked out again
+// after every change, so at 9 pm it carries the day's latest numbers without the app running.
 let eveningTimer = null;
 function eveningNote() {
   clearTimeout(eveningTimer);
   eveningTimer = setTimeout(() => {
     const u = t();
-    const day = L.dayStats(app.state, new Date());
-    const tot = reconcile(app.state, new Date()).totals;
+    const now = new Date();
+    const digest = buildDigest(app.state, { day: now, now });
+    const tot = reconcile(app.state).totals;
     const stuck = tot.waitingAmount + tot.missingAmount;
-    remindTonight(u.noteEveningTitle, u.noteEveningBody(rupee(day.sales), stuck ? rupee(stuck) : '', day.newUdhaar ? rupee(day.newUdhaar) : '')).catch(() => {});
+    const note = nightNote(digest, app.state, app.lang, now);
+    const body = [u.noteEveningBody(rupee(digest.stats.sales), stuck ? rupee(stuck) : '', digest.stats.newUdhaar ? rupee(digest.stats.newUdhaar) : ''), note.body].filter(Boolean).join('\n');
+    remindTonight(note.title, body).catch(() => {});
+    nightlyCatchUp();
+    tellAlerts(digest.alerts);
   }, 2000);
 }
+
+// ---------- the nightly report (lib/nightly.js) ----------
+// Catch-up: each time the app runs, every finished day since the last report gets one.
+const NIGHTLY_KEY = 'bolkhata.nightly';
+app.nightly = (() => { try { return { ...emptyNightly(), ...JSON.parse(recall(NIGHTLY_KEY) || 'null') }; } catch { return emptyNightly(); } })();
+const keepNightly = () => remember(NIGHTLY_KEY, JSON.stringify(app.nightly));
+
+function nightlyCatchUp() {
+  if (app.locked) return;
+  const { saved, ran } = runNightly(app.state, app.nightly, { now: new Date() });
+  if (saved.last === app.nightly.last && !ran.length) return;
+  app.nightly = saved;
+  keepNightly();
+  // Only the newest night is announced: the first run after an update may cover a month.
+  if (ran.length) tellAlerts(ran[ran.length - 1].alerts);
+}
+
+// A "high" alert (money is probably wrong right now) is told once: a phone notification when the
+// app is in the background (a UPI alert heard while the shopkeeper serves), a bar when on screen.
+function tellAlerts(alerts) {
+  const fresh = untold(app.nightly, alerts);
+  if (!fresh.length) return;
+  app.nightly = markTold(app.nightly, fresh.map((a) => a.id));
+  keepNightly();
+  const lines = fresh.map((a) => alertText(a, app.state, app.lang));
+  if (document.hidden) notify(NOTE.alert, (DIGEST_TEXT[app.lang] || DIGEST_TEXT.en).alertTitle, lines.join('\n')).catch(() => {});
+  app.alertBar = lines[0] + (lines.length > 1 ? ` (+${lines.length - 1})` : '');
+  renderView();
+  $('view').querySelector('.alert-bar')?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); // a red alert beats the newest line
+}
+setInterval(() => { if (!document.hidden) nightlyCatchUp(); }, 10 * 60_000); // the app left open past midnight
+setTimeout(nightlyCatchUp, 1500); // on opening: the nights missed since the last run
 
 // ---------- Google Drive sync (drive.js talks to Google; sync.js merges) ----------
 // Linked once per device. After that: every change is sent within a couple of seconds,
@@ -304,7 +346,7 @@ setInterval(() => {
   if (app.drive.status === 'signin') healQuietly();
   else syncNow();
 }, 15_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { scheduleSync(300); healQuietly(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { scheduleSync(300); healQuietly(); nightlyCatchUp(); } });
 if (app.drive.linked) scheduleSync(500); // on opening: fetch what other devices added
 
 
@@ -775,6 +817,30 @@ function stockAttentionHtml() {
   </section>`;
 }
 
+// Today's report on the Today tab: alerts first (they need a decision), then today against other
+// days, weeks and months, then the reports the nightly batch kept.
+function digestHtml(now) {
+  const s = app.state;
+  const T = DIGEST_TEXT[app.lang] || DIGEST_TEXT.en;
+  const d = buildDigest(s, { day: now, now });
+  const wd = weekdayOf(now, app.lang);
+  const c = d.compare;
+  const cmp = [[T.cmp.yesterday, c.yesterday.sales], [T.cmp.lastWeekday(wd), c.lastWeekday.sales], [T.cmp.week, c.week.sales], [T.cmp.month, c.month.sales], [T.cmp.year, c.year.sales]];
+  const dir = (pct) => (pct > 0 ? 'up' : pct < 0 ? 'down' : '');
+  const cmpRow = ([label, x]) => `<div class="cmp-row"><span class="cmp-label">${esc(label)}</span><b>${rupee(x.now)}</b><span class="cmp-before">${rupee(x.before)}</span><span class="cmp-pct ${dir(x.pct)}">${esc(pctText(x.pct).trim())}</span></div>`;
+  const alertRow = (a) => `<div class="alert-row ${a.level}"><span>${esc(alertText(a, s, app.lang))}</span><time>${esc(timeOf(a.at, app.lang))}</time></div>`;
+  const past = (app.nightly?.reports || []).slice(0, 7).map((r) => `<div class="cmp-row"><span class="cmp-label">${esc(dayOf(dayFromKey(r.day), app.lang))}</span><b>${rupee(r.sales)}</b><span class="cmp-before">${esc(T.bills(r.bills))}</span><span class="cmp-pct ${r.counts.high + r.counts.warn ? 'down' : dir(r.vsYesterday)}">${esc(r.counts.high + r.counts.warn ? T.alerts(r.counts.high + r.counts.warn) : pctText(r.vsYesterday).trim())}</span></div>`).join('');
+  return `<section class="digest" aria-label="${esc(T.alertsTitle)}">
+      <h3>${esc(T.alertsTitle)}${d.alerts.length ? ` · ${d.alerts.length}` : ''}</h3>
+      ${d.alerts.length ? d.alerts.map(alertRow).join('') : `<p class="digest-ok">${esc(T.noAlerts)}</p>`}
+    </section>
+    <section class="digest">
+      <h3>${esc(T.compareTitle)}${d.usual != null ? ` · <span class="cmp-usual">${esc(T.usual(wd, rupee(d.usual)))}</span>` : ''}</h3>
+      ${cmp.map(cmpRow).join('')}
+    </section>
+    ${past ? `<details class="digest"><summary>${esc(T.pastTitle)}</summary>${past}</details>` : ''}`;
+}
+
 function todayView() {
   const s = app.state;
   const u = t();
@@ -786,6 +852,7 @@ function todayView() {
       <div class="stat green"><span class="label">${u.cashIn}</span><span class="value" data-count="cash" data-value="${day.cash}">${rupee(day.cash)}</span></div>
       <div class="stat red"><span class="label">${u.newUdhaar}</span><span class="value" data-count="newUdhaar" data-value="${day.newUdhaar}">${rupee(day.newUdhaar)}</span></div>
     </div>
+    ${digestHtml(now)}
     <h2>${u.entriesToday} · ${day.saleCount} ${u.saleCount}, ${day.paymentCount} ${u.paymentCount}</h2>
     <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>
     <p class="version" title="${esc(VERSION.commit)}">${versionText(u)}</p>`;
@@ -806,7 +873,8 @@ function renderView() {
   const update = (app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '')
     + (app.newApk ? `<a class="update-bar" href="${APK_URL}">${esc(t().newApk)}</a>` : '');
   const warning = app.unsaved ? `<div class="save-warning" role="alert">${esc(notSavedText())}</div>` : '';
-  const bars = update + warning;
+  const alertBar = app.alertBar ? `<button type="button" class="alert-bar" data-action="open-alerts">⚠ ${esc(app.alertBar)}</button>` : '';
+  const bars = update + warning + alertBar;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
   $('view').dataset.view = app.view;
   countUp($('view'), rupee);
@@ -1704,8 +1772,8 @@ async function startListening({ auto = false } = {}) {
   const u = t();
   if (!hasRecognition()) { app.notice = u.noMic; renderDock(); return; }
   if (!window.isSecureContext) { app.notice = u.insecure; renderDock(); return; }
+  // "Listen online" once tapped lasts until the app is closed; private listening stays the saved choice.
   const local = privateListening() && !app.onlineOnce;
-  app.onlineOnce = false;
   const hearIn = local ? await localLang(app.lang) : app.lang;
   if (!hearIn) return;
   if (!local && !navigator.onLine) { app.notice = u.network; renderDock(); return; }
@@ -2126,6 +2194,7 @@ document.addEventListener('click', (event) => {
     renderHeader();
     renderView();
   } else if (action === 'open-inbox') { app.view = 'inbox'; render(); }
+  else if (action === 'open-alerts') { app.alertBar = null; app.view = 'today'; render(); }
   else if (action === 'inbox-read') readInbox();
   else if (action === 'inbox-clear') { app.inbox = []; saveInbox(); renderHeader(); renderView(); }
   else if (action === 'inbox-edit') { app.view = 'home'; editEntry(el.dataset.entry); render(); }

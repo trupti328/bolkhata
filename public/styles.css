@@ -515,3 +515,23 @@ body[data-view="onboard"]:not(.ob-with-dock) .dock { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The nightly report on the Today tab, and the alert bar on every screen. */
+.alert-bar { display: block; width: 100%; border: 0; text-align: left; padding: 10px 16px; font-size: 14px; font-weight: 600; background: var(--out-bg); color: var(--out); box-shadow: 0 1px 0 var(--line); }
+.digest { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); }
+.digest h3, .digest summary { margin: 2px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.digest summary { cursor: pointer; margin: 0; }
+.digest[open] summary { margin-bottom: 6px; }
+.digest-ok { margin: 4px 0; font-size: 14px; color: var(--in); }
+.cmp-usual { font-weight: 400; }
+.cmp-row { display: grid; grid-template-columns: 1fr auto auto 64px; align-items: baseline; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.cmp-row:first-of-type { border-top: 0; }
+.cmp-label { color: var(--ink); min-width: 0; }
+.cmp-before { color: var(--muted); font-size: 12px; }
+.cmp-pct { text-align: right; font-size: 13px; font-weight: 600; color: var(--muted); }
+.cmp-pct.up { color: var(--in); }
+.cmp-pct.down { color: var(--out); }
+.alert-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; margin: 6px 0; border-radius: 8px; font-size: 14px; line-height: 1.35; border-left: 3px solid var(--line); background: var(--soft); }
+.alert-row time { flex: none; font-size: 12px; color: var(--muted); }
+.alert-row.high { background: var(--out-bg); border-left-color: var(--out); color: #7f1d1d; font-weight: 500; }
+.alert-row.warn { background: var(--wait-bg); border-left-color: var(--wait); }

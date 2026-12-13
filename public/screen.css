@@ -246,3 +246,7 @@ tr.pick:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The voice app from the laptop: the main action, not a small link. */
+.talk-btn { background: #7f1d1d; color: #fff; border-color: #7f1d1d; font-size: 16px; font-weight: 600; padding: 10px 18px; }
+.talk-btn:hover, .talk-btn:focus-visible { background: #991b1b; color: #fff; }
