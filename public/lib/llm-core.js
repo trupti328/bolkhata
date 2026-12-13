@@ -8,6 +8,8 @@ export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/mode
 export const GROQ_API = 'https://api.groq.com/openai/v1/chat/completions';
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b';
+export const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
+export const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-31b-it:free';
 
 // The answer's shape. Gemini is asked for exactly this JSON and nothing else.
 export const SCHEMA = {
@@ -67,16 +69,25 @@ export async function withTimeout(timeoutMs, run) {
   }
 }
 
-// Groq speaks the OpenAI chat format. It gets the same prompt plus the JSON shape in words.
+// Groq and OpenRouter speak the OpenAI chat format. They get the same prompt plus the JSON shape in words.
 export function askGroq(text, context, { key, model = DEFAULT_GROQ_MODEL, fetchImpl = fetch, timeoutMs = 2000 }) {
+  return askChat(GROQ_API, 'groq', text, context, { key, model, fetchImpl, timeoutMs, json: true });
+}
+
+// OpenRouter's free models (no JSON mode on every one: the answer is cut out of the text).
+export function askOpenRouter(text, context, { key, model = DEFAULT_OPENROUTER_MODEL, fetchImpl = fetch, timeoutMs = 4000 }) {
+  return askChat(OPENROUTER_API, 'openrouter', text, context, { key, model, fetchImpl, timeoutMs, json: false });
+}
+
+function askChat(url, name, text, context, { key, model, fetchImpl, timeoutMs, json }) {
   return withTimeout(timeoutMs, async (signal) => {
-    const res = await fetchImpl(GROQ_API, {
+    const res = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model,
         temperature: 0,
-        response_format: { type: 'json_object' },
+        ...(json ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           { role: 'system', content: `Answer with one JSON object only, matching this schema: ${JSON.stringify(SCHEMA)}` },
           { role: 'user', content: prompt(text, context) },
@@ -84,10 +95,10 @@ export function askGroq(text, context, { key, model = DEFAULT_GROQ_MODEL, fetchI
       }),
       signal,
     });
-    if (!res.ok) throw new Error(`groq_http_${res.status}`);
+    if (!res.ok) throw new Error(`${name}_http_${res.status}`);
     const body = await res.json();
     const raw = body?.choices?.[0]?.message?.content;
-    if (!raw) throw new Error('groq_empty');
+    if (!raw) throw new Error(`${name}_empty`);
     // Qwen may "think" first (<think>…</think>): keep only the JSON object after that.
     const answer = raw.includes('</think>') ? raw.slice(raw.lastIndexOf('</think>') + 8) : raw;
     return JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));

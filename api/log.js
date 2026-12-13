@@ -26,7 +26,7 @@ export default function handler(req, res) {
   const line = {
     miss: cut(b.kind, 30), heard: cut(b.heard), reply: cut(b.reply), lang: cut(b.lang, 5),
     intent: cut(b.intent, 30), fields: Array.isArray(b.fields) ? b.fields.slice(0, 10).map((f) => cut(f, 20)) : undefined,
-    ai: b.ai === true ? true : undefined, version: cut(b.version, 20), app: cut(b.app, 10),
+    ai: b.ai === true ? true : undefined, rules: cut(b.rules, 200), aiRead: cut(b.aiRead, 200), version: cut(b.version, 20), app: cut(b.app, 10),
   };
   console.log(`[bolkhata-miss] ${JSON.stringify(line)}`);
   return res.status(200).json({ ok: true });
