@@ -194,7 +194,8 @@ test('Neon re-score findings: split tender, "50 udhaar baaki cash", per-customer
   assert.doesNotMatch(t.last, /मीना/);
   assert.match(talk(['kal kitna becha']).last, /^कल .* बिक्री हुई/);
   assert.match(talk(['is hafte ki bikri']).last, /^पिछले 7 दिन/);
-  assert.match(talk(['aaj ka profit kitna hua']).last, /मुनाफ़ा अभी नहीं/);
+  // Profit is answered for the sold items that have a purchase price, and says how many do not.
+  assert.match(talk(['aaj ka profit kitna hua']).last, /आज करीब 51 रुपये का मुनाफ़ा हुआ.*3 बिके सामान का खरीद दाम नहीं लिखा/);
 });
 
 test('Neon re-score findings: SMS with a "debit fraud" footer is still a credit; alert payer from the title only', async () => {

@@ -2885,7 +2885,7 @@
     "lang": "hi",
     "source": "Neon re-score + run 2",
     "expect": {
-      "unsupported": "profit"
+      "answer": "ask_profit"
     }
   },
   {
@@ -6319,7 +6319,7 @@
     "lang": "hi",
     "source": "Neon re-score + run 2 [Devanagari]",
     "expect": {
-      "unsupported": "profit"
+      "answer": "ask_profit"
     },
     "twinOf": "aaj ka profit kitna hua"
   },
@@ -7057,5 +7057,1523 @@
     },
     "twinOf": "Sunita ne 2 kilo chawal liya",
     "source": "gaps fixed 12-13 morning [Devanagari]"
+  },
+  {
+    "text": "Ramesh ko reminder bhejo",
+    "lang": "hi",
+    "then": [
+      "Yadav"
+    ],
+    "source": "scenarios-2026-12-13 P1",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "रमेश यादव का 500 बाकी है, 6 दिन से। WhatsApp पर याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Ramesh Yadav",
+        "balance": 500,
+        "days": 6
+      }
+    }
+  },
+  {
+    "text": "रमेश को रिमाइंडर भेजो",
+    "lang": "hi",
+    "then": [
+      "यादव"
+    ],
+    "source": "scenarios-2026-12-13 P1 [Devanagari]",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "रमेश यादव का 500 बाकी है, 6 दिन से। WhatsApp पर याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Ramesh Yadav",
+        "balance": 500,
+        "days": 6
+      }
+    },
+    "twinOf": "Ramesh ko reminder bhejo"
+  },
+  {
+    "text": "Suresh ko yaad dilao",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P1",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "सुरेश जैन का 800 बाकी है, 9 दिन से। WhatsApp पर याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    }
+  },
+  {
+    "text": "सुरेश को याद दिलाओ",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P1 [Devanagari]",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "सुरेश जैन का 800 बाकी है, 9 दिन से। WhatsApp पर याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    },
+    "twinOf": "Suresh ko yaad dilao"
+  },
+  {
+    "text": "Suresh ko yaad dilao, 800 baaki hai",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P1",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "सुरेश जैन का 800 बाकी है, 9 दिन से। WhatsApp पर याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    }
+  },
+  {
+    "text": "सुरेश को याद दिलाओ, 800 बाकी है",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P1 [Devanagari]",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "सुरेश जैन का 800 बाकी है, 9 दिन से। WhatsApp पर याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    },
+    "twinOf": "Suresh ko yaad dilao, 800 baaki hai"
+  },
+  {
+    "text": "Sunita la athvan kara",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P1",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून. WhatsApp वर आठवण करून देण्याचे बटण खाली आहे.",
+        "action": "remind",
+        "customer": "Sunita Deshmukh",
+        "balance": 350,
+        "days": 7
+      }
+    }
+  },
+  {
+    "text": "सुनीता ला आठवण करा",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P1 [Devanagari]",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून. WhatsApp वर आठवण करून देण्याचे बटण खाली आहे.",
+        "action": "remind",
+        "customer": "Sunita Deshmukh",
+        "balance": 350,
+        "days": 7
+      }
+    },
+    "twinOf": "Sunita la athvan kara"
+  },
+  {
+    "text": "Remind Suresh",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P1",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "Suresh Jain owes ₹800, for 9 days. The WhatsApp reminder button is below.",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    }
+  },
+  {
+    "text": "Vikas ko yaad dilao",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P1",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "विकास पवार का कुछ बाकी नहीं है, याद दिलाने की ज़रूरत नहीं।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "विकास को याद दिलाओ",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P1 [Devanagari]",
+    "expect": {
+      "answer": "remind",
+      "out": {
+        "say": "विकास पवार का कुछ बाकी नहीं है, याद दिलाने की ज़रूरत नहीं।",
+        "action": null
+      }
+    },
+    "twinOf": "Vikas ko yaad dilao"
+  },
+  {
+    "text": "Ramesh ki limit 500 rakho",
+    "lang": "hi",
+    "then": [
+      "Yadav"
+    ],
+    "source": "scenarios-2026-12-13 P2",
+    "expect": {
+      "save": {
+        "type": "limit",
+        "amount": 500,
+        "customer": "Ramesh Yadav",
+        "entries": 1,
+        "bal": {},
+        "intent": "set_limit"
+      },
+      "out": {
+        "say": "रमेश यादव की उधार लिमिट 500 रुपये रखूँ? सही है?"
+      }
+    }
+  },
+  {
+    "text": "रमेश की लिमिट 500 रखो",
+    "lang": "hi",
+    "then": [
+      "यादव"
+    ],
+    "source": "scenarios-2026-12-13 P2 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "limit",
+        "amount": 500,
+        "customer": "Ramesh Yadav",
+        "entries": 1,
+        "bal": {},
+        "intent": "set_limit"
+      },
+      "out": {
+        "say": "रमेश यादव की उधार लिमिट 500 रुपये रखूँ? सही है?"
+      }
+    },
+    "twinOf": "Ramesh ki limit 500 rakho"
+  },
+  {
+    "text": "limit 500 kar do Ramesh ki",
+    "lang": "hi",
+    "then": [
+      "Gupta"
+    ],
+    "source": "scenarios-2026-12-13 P2",
+    "expect": {
+      "save": {
+        "type": "limit",
+        "amount": 500,
+        "customer": "Ramesh Gupta",
+        "entries": 1,
+        "bal": {},
+        "intent": "set_limit"
+      },
+      "out": {
+        "say": "रमेश गुप्ता की उधार लिमिट 500 रुपये रखूँ? सही है?"
+      }
+    }
+  },
+  {
+    "text": "लिमिट 500 कर दो रमेश की",
+    "lang": "hi",
+    "then": [
+      "गुप्ता"
+    ],
+    "source": "scenarios-2026-12-13 P2 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "limit",
+        "amount": 500,
+        "customer": "Ramesh Gupta",
+        "entries": 1,
+        "bal": {},
+        "intent": "set_limit"
+      },
+      "out": {
+        "say": "रमेश गुप्ता की उधार लिमिट 500 रुपये रखूँ? सही है?"
+      }
+    },
+    "twinOf": "limit 500 kar do Ramesh ki"
+  },
+  {
+    "text": "Sunita ki limit 300 rakho",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P2",
+    "expect": {
+      "save": {
+        "type": "limit",
+        "amount": 300,
+        "customer": "Sunita Deshmukh",
+        "entries": 1,
+        "bal": {},
+        "intent": "set_limit"
+      },
+      "out": {
+        "say": "सुनीता देशमुख की उधार लिमिट 300 रुपये रखूँ? सही है?"
+      }
+    }
+  },
+  {
+    "text": "सुनीता की लिमिट 300 रखो",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P2 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "limit",
+        "amount": 300,
+        "customer": "Sunita Deshmukh",
+        "entries": 1,
+        "bal": {},
+        "intent": "set_limit"
+      },
+      "out": {
+        "say": "सुनीता देशमुख की उधार लिमिट 300 रुपये रखूँ? सही है?"
+      }
+    },
+    "twinOf": "Sunita ki limit 300 rakho"
+  },
+  {
+    "text": "ek kilo chawal liya, 500 ka note diya, baaki wapas kiya",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P3",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 440,
+        "bal": {},
+        "stock": {
+          "chawal": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चावल 1 किलो। कुल 60, पूरे पैसे मिले (नकद)। 440 वापस दीजिए। सही है?"
+      }
+    }
+  },
+  {
+    "text": "एक किलो चावल लिया, 500 का नोट दिया, बाकी वापस किया",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P3 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 440,
+        "bal": {},
+        "stock": {
+          "chawal": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चावल 1 किलो। कुल 60, पूरे पैसे मिले (नकद)। 440 वापस दीजिए। सही है?"
+      }
+    },
+    "twinOf": "ek kilo chawal liya, 500 ka note diya, baaki wapas kiya"
+  },
+  {
+    "text": "ek kilo chawal liya",
+    "lang": "hi",
+    "then": [
+      "100 ka note diya"
+    ],
+    "source": "scenarios-2026-12-13 P3",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "tendered": 100,
+        "change": 40,
+        "bal": {},
+        "stock": {
+          "chawal": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चावल 1 किलो। कुल 60, पूरे पैसे मिले (नकद)। 40 वापस दीजिए। सही है?"
+      }
+    }
+  },
+  {
+    "text": "एक किलो चावल लिया",
+    "lang": "hi",
+    "then": [
+      "100 का नोट दिया"
+    ],
+    "source": "scenarios-2026-12-13 P3 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "tendered": 100,
+        "change": 40,
+        "bal": {},
+        "stock": {
+          "chawal": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चावल 1 किलो। कुल 60, पूरे पैसे मिले (नकद)। 40 वापस दीजिए। सही है?"
+      }
+    },
+    "twinOf": "ek kilo chawal liya"
+  },
+  {
+    "text": "ek litre doodh liya",
+    "lang": "hi",
+    "then": [
+      "500 ka note diya, baaki wapas kiya"
+    ],
+    "source": "scenarios-2026-12-13 P3",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 440,
+        "bal": {},
+        "stock": {
+          "doodh": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "दूध 1 लीटर। कुल 60, पूरे पैसे मिले (नकद)। 440 वापस दीजिए। सही है?"
+      }
+    }
+  },
+  {
+    "text": "एक लीटर दूध लिया",
+    "lang": "hi",
+    "then": [
+      "500 का नोट दिया, बाकी वापस किया"
+    ],
+    "source": "scenarios-2026-12-13 P3 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 440,
+        "bal": {},
+        "stock": {
+          "doodh": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "दूध 1 लीटर। कुल 60, पूरे पैसे मिले (नकद)। 440 वापस दीजिए। सही है?"
+      }
+    },
+    "twinOf": "ek litre doodh liya"
+  },
+  {
+    "text": "Meena ne do kilo chawal liya, 500 ka note diya",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P3",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "customer": "Meena Joshi",
+        "total": 120,
+        "paid": 120,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 380,
+        "bal": {},
+        "stock": {
+          "chawal": -2
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "मीना जोशी: चावल 2 किलो। कुल 120, पूरे पैसे मिले। 380 वापस दीजिए। सही है?"
+      }
+    }
+  },
+  {
+    "text": "मीना ने दो किलो चावल लिया, 500 का नोट दिया",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P3 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "customer": "Meena Joshi",
+        "total": 120,
+        "paid": 120,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 380,
+        "bal": {},
+        "stock": {
+          "chawal": -2
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "मीना जोशी: चावल 2 किलो। कुल 120, पूरे पैसे मिले। 380 वापस दीजिए। सही है?"
+      }
+    },
+    "twinOf": "Meena ne do kilo chawal liya, 500 ka note diya"
+  },
+  {
+    "text": "two kg rice, gave a 500 note",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P3",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 120,
+        "paid": 120,
+        "udhaar": 0,
+        "tendered": 500,
+        "change": 380,
+        "bal": {},
+        "stock": {
+          "chawal": -2
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "Rice 2 kg. total ₹120, fully paid (cash). Give back ₹380 change. Correct?"
+      }
+    }
+  },
+  {
+    "text": "Sunita ka khata dikhao",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P4",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "सुनीता देशमुख का 350 बाकी है, 7 दिन से। खाता स्क्रीन पर है।",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    }
+  },
+  {
+    "text": "सुनीता का खाता दिखाओ",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P4 [Devanagari]",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "सुनीता देशमुख का 350 बाकी है, 7 दिन से। खाता स्क्रीन पर है।",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    },
+    "twinOf": "Sunita ka khata dikhao"
+  },
+  {
+    "text": "Sunita ka hisaab dikhao",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P4",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "सुनीता देशमुख का 350 बाकी है, 7 दिन से। खाता स्क्रीन पर है।",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    }
+  },
+  {
+    "text": "सुनीता का हिसाब दिखाओ",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P4 [Devanagari]",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "सुनीता देशमुख का 350 बाकी है, 7 दिन से। खाता स्क्रीन पर है।",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    },
+    "twinOf": "Sunita ka hisaab dikhao"
+  },
+  {
+    "text": "Sunitacha khata dakhva",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P4",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून. खाते स्क्रीनवर आहे.",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    }
+  },
+  {
+    "text": "सुनीताचा खाता दाखवा",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P4 [Devanagari]",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून. खाते स्क्रीनवर आहे.",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    },
+    "twinOf": "Sunitacha khata dakhva"
+  },
+  {
+    "text": "Show Sunita's khata",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P4",
+    "expect": {
+      "answer": "show_khata",
+      "out": {
+        "say": "Sunita Deshmukh owes ₹350, for 7 days. The khata is on screen.",
+        "action": "show_customer",
+        "customer": "Sunita Deshmukh"
+      }
+    }
+  },
+  {
+    "text": "Is mahine sabse zyada kya bika?",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "इस महीने सबसे ज़्यादा बिका: तेल 1,000, चावल 720, चाय पत्ती 600।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "इस महीने सबसे ज़्यादा क्या बिका?",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "इस महीने सबसे ज़्यादा बिका: तेल 1,000, चावल 720, चाय पत्ती 600।",
+        "action": null
+      }
+    },
+    "twinOf": "Is mahine sabse zyada kya bika?"
+  },
+  {
+    "text": "kal sabse zyada kya bika",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "कल सबसे ज़्यादा बिका: आटा 90, नमक 25।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "कल सबसे ज़्यादा क्या बिका",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "कल सबसे ज़्यादा बिका: आटा 90, नमक 25।",
+        "action": null
+      }
+    },
+    "twinOf": "kal sabse zyada kya bika"
+  },
+  {
+    "text": "is hafte sabse zyada kya bika",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "पिछले 7 दिन में सबसे ज़्यादा बिका: चाय पत्ती 600, तेल 500, आटा 315।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "इस हफ्ते सबसे ज़्यादा क्या बिका",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "पिछले 7 दिन में सबसे ज़्यादा बिका: चाय पत्ती 600, तेल 500, आटा 315।",
+        "action": null
+      }
+    },
+    "twinOf": "is hafte sabse zyada kya bika"
+  },
+  {
+    "text": "Ya mahinyat sarvat jast kay vikla?",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "या महिन्यात सगळ्यात जास्त विकले: तेल 1,000, तांदूळ 720, चहा पावडर 600.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "या महिन्यात सर्वात जास्त काय विकले?",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "या महिन्यात सगळ्यात जास्त विकले: तेल 1,000, तांदूळ 720, चहा पावडर 600.",
+        "action": null
+      }
+    },
+    "twinOf": "Ya mahinyat sarvat jast kay vikla?"
+  },
+  {
+    "text": "What sold the most this month?",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_top_item",
+      "out": {
+        "say": "This month, best sellers: Oil (1 L) 1,000, Rice 720, Tea 600.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "Kal kitna udhaar diya?",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "कल कोई उधार नहीं दिया।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "कल कितना उधार दिया?",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "कल कोई उधार नहीं दिया।",
+        "action": null
+      }
+    },
+    "twinOf": "Kal kitna udhaar diya?"
+  },
+  {
+    "text": "aaj kitna udhaar diya",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "आज 87 रुपये का उधार दिया, 1 बार।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "आज कितना उधार दिया",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "आज 87 रुपये का उधार दिया, 1 बार।",
+        "action": null
+      }
+    },
+    "twinOf": "aaj kitna udhaar diya"
+  },
+  {
+    "text": "is hafte kitna udhaar diya",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "पिछले 7 दिन में 921 रुपये का उधार दिया, 4 बार।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "इस हफ्ते कितना उधार दिया",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "पिछले 7 दिन में 921 रुपये का उधार दिया, 4 बार।",
+        "action": null
+      }
+    },
+    "twinOf": "is hafte kitna udhaar diya"
+  },
+  {
+    "text": "is mahine kitna udhaar diya",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "इस महीने 2,161 रुपये का उधार दिया, 7 बार।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "इस महीने कितना उधार दिया",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "इस महीने 2,161 रुपये का उधार दिया, 7 बार।",
+        "action": null
+      }
+    },
+    "twinOf": "is mahine kitna udhaar diya"
+  },
+  {
+    "text": "Kal kiti udhari dili?",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "काल उधारी दिली नाही.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "काल किती उधारी दिली?",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P5 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "काल उधारी दिली नाही.",
+        "action": null
+      }
+    },
+    "twinOf": "Kal kiti udhari dili?"
+  },
+  {
+    "text": "How much udhaar did I give yesterday?",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "Yesterday: no udhaar given.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "How much udhaar did I give this month?",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P5",
+    "expect": {
+      "answer": "ask_udhaar_given",
+      "out": {
+        "say": "This month: ₹2,161 given on udhaar, 7 times.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "Suresh ka udhaar kab se baaki hai",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P6",
+    "expect": {
+      "answer": "ask_udhaar_age",
+      "out": {
+        "say": "सुरेश जैन का 800 बाकी है, 9 दिन से।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "सुरेश का उधार कब से बाकी है",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P6 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_age",
+      "out": {
+        "say": "सुरेश जैन का 800 बाकी है, 9 दिन से।",
+        "action": null
+      }
+    },
+    "twinOf": "Suresh ka udhaar kab se baaki hai"
+  },
+  {
+    "text": "Sunitacha udhaar kadhipasun baaki aahe",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P6",
+    "expect": {
+      "answer": "ask_udhaar_age",
+      "out": {
+        "say": "सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "सुनीताचा उधार कधीपासून बाकी आहे",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P6 [Devanagari]",
+    "expect": {
+      "answer": "ask_udhaar_age",
+      "out": {
+        "say": "सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून.",
+        "action": null
+      }
+    },
+    "twinOf": "Sunitacha udhaar kadhipasun baaki aahe"
+  },
+  {
+    "text": "How long has Suresh owed money",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P6",
+    "expect": {
+      "answer": "ask_udhaar_age",
+      "out": {
+        "say": "Suresh Jain owes ₹800, for 9 days.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "kiska kitna udhaar baaki",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P6",
+    "expect": {
+      "answer": "ask_debtors",
+      "out": {
+        "say": "6 ग्राहकों का उधार बाकी है: सुरेश जैन 800 (9 दिन), मीना जोशी 40 (8 दिन), सुनीता देशमुख 350 (7 दिन), रमेश यादव 500 (6 दिन), रमेश गुप्ता 120 (5 दिन), अनिल शिंदे 301 (4 दिन)। कुल 2,111।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "किसका कितना उधार बाकी",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P6 [Devanagari]",
+    "expect": {
+      "answer": "ask_debtors",
+      "out": {
+        "say": "6 ग्राहकों का उधार बाकी है: सुरेश जैन 800 (9 दिन), मीना जोशी 40 (8 दिन), सुनीता देशमुख 350 (7 दिन), रमेश यादव 500 (6 दिन), रमेश गुप्ता 120 (5 दिन), अनिल शिंदे 301 (4 दिन)। कुल 2,111।",
+        "action": null
+      }
+    },
+    "twinOf": "kiska kitna udhaar baaki"
+  },
+  {
+    "text": "Ramesh ne cheeni maangi par khatam thi",
+    "lang": "hi",
+    "then": [
+      "Gupta"
+    ],
+    "source": "scenarios-2026-12-13 P7",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। चीनी मंगवाने की सूची में जोड़ दिया। रमेश गुप्ता का 120 बाकी है, 5 दिन से। याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Ramesh Gupta",
+        "balance": 120,
+        "days": 5
+      }
+    }
+  },
+  {
+    "text": "रमेश ने चीनी मांगी पर खतम थी",
+    "lang": "hi",
+    "then": [
+      "गुप्ता"
+    ],
+    "source": "scenarios-2026-12-13 P7 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। चीनी मंगवाने की सूची में जोड़ दिया। रमेश गुप्ता का 120 बाकी है, 5 दिन से। याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Ramesh Gupta",
+        "balance": 120,
+        "days": 5
+      }
+    },
+    "twinOf": "Ramesh ne cheeni maangi par khatam thi"
+  },
+  {
+    "text": "Ramesh ko cheeni nahi di, pehle udhaar chukao",
+    "lang": "hi",
+    "then": [
+      "Yadav"
+    ],
+    "source": "scenarios-2026-12-13 P7",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। चीनी मंगवाने की सूची में जोड़ दिया। रमेश यादव का 500 बाकी है, 6 दिन से। याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Ramesh Yadav",
+        "balance": 500,
+        "days": 6
+      }
+    }
+  },
+  {
+    "text": "रमेश को चीनी नहीं दी, पहले उधार चुकाओ",
+    "lang": "hi",
+    "then": [
+      "यादव"
+    ],
+    "source": "scenarios-2026-12-13 P7 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। चीनी मंगवाने की सूची में जोड़ दिया। रमेश यादव का 500 बाकी है, 6 दिन से। याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Ramesh Yadav",
+        "balance": 500,
+        "days": 6
+      }
+    },
+    "twinOf": "Ramesh ko cheeni nahi di, pehle udhaar chukao"
+  },
+  {
+    "text": "Suresh ne tel maanga par nahi tha",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P7",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। तेल मंगवाने की सूची में जोड़ दिया। सुरेश जैन का 800 बाकी है, 9 दिन से। याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    }
+  },
+  {
+    "text": "सुरेश ने तेल मांगा पर नहीं था",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P7 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। तेल मंगवाने की सूची में जोड़ दिया। सुरेश जैन का 800 बाकी है, 9 दिन से। याद दिलाने का बटन नीचे है।",
+        "action": "remind",
+        "customer": "Suresh Jain",
+        "balance": 800,
+        "days": 9
+      }
+    },
+    "twinOf": "Suresh ne tel maanga par nahi tha"
+  },
+  {
+    "text": "Vikas ne cheeni maangi par khatam thi",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P7",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। चीनी मंगवाने की सूची में जोड़ दिया।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "विकास ने चीनी मांगी पर खतम थी",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P7 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खाते में कुछ नहीं लिखा। चीनी मंगवाने की सूची में जोड़ दिया।",
+        "action": null
+      }
+    },
+    "twinOf": "Vikas ne cheeni maangi par khatam thi"
+  },
+  {
+    "text": "Sunita la sakhar nahi dili",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P7",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खात्यात काहीच लिहिले नाही. साखर मागवण्याच्या यादीत जोडले. सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून. आठवण करून देण्याचे बटण खाली आहे.",
+        "action": "remind",
+        "customer": "Sunita Deshmukh",
+        "balance": 350,
+        "days": 7
+      }
+    }
+  },
+  {
+    "text": "सुनीता ला साखर नाही दिली",
+    "lang": "mr",
+    "source": "scenarios-2026-12-13 P7 [Devanagari]",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "खात्यात काहीच लिहिले नाही. साखर मागवण्याच्या यादीत जोडले. सुनीता देशमुख यांचे 350 बाकी आहेत, 7 दिवसांपासून. आठवण करून देण्याचे बटण खाली आहे.",
+        "action": "remind",
+        "customer": "Sunita Deshmukh",
+        "balance": 350,
+        "days": 7
+      }
+    },
+    "twinOf": "Sunita la sakhar nahi dili"
+  },
+  {
+    "text": "Did not give Vikas sugar, we were out",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P7",
+    "expect": {
+      "save": {
+        "type": "shortage",
+        "entries": 1,
+        "bal": {},
+        "stock": {},
+        "intent": "not_given"
+      },
+      "out": {
+        "say": "Nothing written in the khata. Sugar added to the order list.",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "Vikas ne ek kilo cheeni li, cash",
+    "lang": "hi",
+    "setup": {
+      "zero": [
+        "cheeni"
+      ]
+    },
+    "source": "scenarios-2026-12-13 P8",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "customer": "Vikas Pawar",
+        "total": 45,
+        "paid": 45,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "cheeni": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चीनी स्टॉक में नहीं है, फिर भी लिखूँ? विकास पवार: चीनी 1 किलो। कुल 45, पूरे पैसे मिले। सही है?"
+      }
+    }
+  },
+  {
+    "text": "विकास ने एक किलो चीनी ली, कैश",
+    "lang": "hi",
+    "setup": {
+      "zero": [
+        "cheeni"
+      ]
+    },
+    "source": "scenarios-2026-12-13 P8 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "customer": "Vikas Pawar",
+        "total": 45,
+        "paid": 45,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "cheeni": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चीनी स्टॉक में नहीं है, फिर भी लिखूँ? विकास पवार: चीनी 1 किलो। कुल 45, पूरे पैसे मिले। सही है?"
+      }
+    },
+    "twinOf": "Vikas ne ek kilo cheeni li, cash"
+  },
+  {
+    "text": "one kg sugar, cash",
+    "lang": "en",
+    "setup": {
+      "zero": [
+        "cheeni"
+      ]
+    },
+    "source": "scenarios-2026-12-13 P8",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 45,
+        "paid": 45,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "cheeni": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "Sugar is out of stock. Write it anyway? Sugar 1 kg. total ₹45, fully paid (cash). Correct?"
+      }
+    }
+  },
+  {
+    "text": "Vikas ne paanch kilo atta liya, cash",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P8",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "customer": "Vikas Pawar",
+        "total": 225,
+        "paid": 225,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "atta": -5
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "ध्यान दें, स्टॉक में आटा 4 किलो ही है। विकास पवार: आटा 5 किलो। कुल 225, पूरे पैसे मिले। सही है?"
+      }
+    }
+  },
+  {
+    "text": "विकास ने पाँच किलो आटा लिया, कैश",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P8 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "customer": "Vikas Pawar",
+        "total": 225,
+        "paid": 225,
+        "udhaar": 0,
+        "bal": {},
+        "stock": {
+          "atta": -5
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "ध्यान दें, स्टॉक में आटा 4 किलो ही है। विकास पवार: आटा 5 किलो। कुल 225, पूरे पैसे मिले। सही है?"
+      }
+    },
+    "twinOf": "Vikas ne paanch kilo atta liya, cash"
+  },
+  {
+    "text": "1 kilo chawal",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P9",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "via": "unknown",
+        "bal": {},
+        "stock": {
+          "chawal": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चावल 1 किलो। कुल 60, पूरे पैसे मिले (पैसे कैसे दिए, बाद में चुन सकते हैं)। सही है?"
+      }
+    }
+  },
+  {
+    "text": "1 किलो चावल",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P9 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 60,
+        "paid": 60,
+        "udhaar": 0,
+        "via": "unknown",
+        "bal": {},
+        "stock": {
+          "chawal": -1
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "चावल 1 किलो। कुल 60, पूरे पैसे मिले (पैसे कैसे दिए, बाद में चुन सकते हैं)। सही है?"
+      }
+    },
+    "twinOf": "1 kilo chawal"
+  },
+  {
+    "text": "do kilo atta",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P9",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 90,
+        "paid": 90,
+        "udhaar": 0,
+        "via": "unknown",
+        "bal": {},
+        "stock": {
+          "atta": -2
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "आटा 2 किलो। कुल 90, पूरे पैसे मिले (पैसे कैसे दिए, बाद में चुन सकते हैं)। सही है?"
+      }
+    }
+  },
+  {
+    "text": "दो किलो आटा",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P9 [Devanagari]",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 90,
+        "paid": 90,
+        "udhaar": 0,
+        "via": "unknown",
+        "bal": {},
+        "stock": {
+          "atta": -2
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "आटा 2 किलो। कुल 90, पूरे पैसे मिले (पैसे कैसे दिए, बाद में चुन सकते हैं)। सही है?"
+      }
+    },
+    "twinOf": "do kilo atta"
+  },
+  {
+    "text": "two packets of biscuit",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P9",
+    "expect": {
+      "save": {
+        "intent": "sale",
+        "total": 20,
+        "paid": 20,
+        "udhaar": 0,
+        "via": "unknown",
+        "bal": {},
+        "stock": {
+          "biscuit": -2
+        },
+        "type": "sale",
+        "entries": 1
+      },
+      "out": {
+        "say": "Biscuit 2 packets. total ₹20, fully paid (how it was paid is not chosen yet, you can pick later). Correct?"
+      }
+    }
+  },
+  {
+    "text": "aaj kitna munafa hua",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P12",
+    "expect": {
+      "answer": "ask_profit",
+      "out": {
+        "say": "आज करीब 51 रुपये का मुनाफ़ा हुआ, उन सामान पर जिनका खरीद दाम लिखा है। 3 बिके सामान का खरीद दाम नहीं लिखा, वे इसमें नहीं जुड़े।",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "आज कितना मुनाफा हुआ",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P12 [Devanagari]",
+    "expect": {
+      "answer": "ask_profit",
+      "out": {
+        "say": "आज करीब 51 रुपये का मुनाफ़ा हुआ, उन सामान पर जिनका खरीद दाम लिखा है। 3 बिके सामान का खरीद दाम नहीं लिखा, वे इसमें नहीं जुड़े।",
+        "action": null
+      }
+    },
+    "twinOf": "aaj kitna munafa hua"
+  },
+  {
+    "text": "kal kitna munafa hua",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P12",
+    "expect": {
+      "answer": "ask_profit",
+      "out": {
+        "say": "मुनाफ़ा अभी नहीं बता सकता, क्योंकि हर सामान की खरीद का दाम नहीं लिखा है। आज की बिक्री पूछिए: \"आज कितना बेचा?\"",
+        "action": null
+      }
+    }
+  },
+  {
+    "text": "कल कितना मुनाफा हुआ",
+    "lang": "hi",
+    "source": "scenarios-2026-12-13 P12 [Devanagari]",
+    "expect": {
+      "answer": "ask_profit",
+      "out": {
+        "say": "मुनाफ़ा अभी नहीं बता सकता, क्योंकि हर सामान की खरीद का दाम नहीं लिखा है। आज की बिक्री पूछिए: \"आज कितना बेचा?\"",
+        "action": null
+      }
+    },
+    "twinOf": "kal kitna munafa hua"
+  },
+  {
+    "text": "how much profit today",
+    "lang": "en",
+    "source": "scenarios-2026-12-13 P12",
+    "expect": {
+      "answer": "ask_profit",
+      "out": {
+        "say": "Today: about ₹51 profit, on the items that have a purchase price. 3 sold items have no purchase price and are left out.",
+        "action": null
+      }
+    }
   }
 ]

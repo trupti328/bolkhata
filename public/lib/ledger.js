@@ -103,7 +103,10 @@ export const upiOf = (e) => e.upiPaid ?? (e.via === 'upi' ? (e.type === 'sale' ?
 //   paid and udhaar are worked out from that net total.
 // via: 'upi' when money came by UPI (kept so payments can be checked later); cash has no via.
 // upiPaid: a split sale ("50 PhonePe se aur 40 cash"): the UPI part of paid; the rest was cash.
-export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, via, discount: discountIn = 0, upiPaid = null }) {
+// tendered: the note the customer handed over ("500 ka note diya"); change is what goes back.
+// via 'unknown': no payment word was said; paid in full, but cash / UPI / udhaar is chosen later
+// (setHowPaid) or settled when a UPI of that exact amount arrives (reconcile.js).
+export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, via, discount: discountIn = 0, upiPaid = null, tendered = null }) {
   const { priced, subtotal } = priceSale(state, lines);
   const discount = discountIn ?? 0;
   if (!Number.isInteger(discount) || discount < 0) throw new LedgerError('bad_discount', discount);
@@ -117,10 +120,12 @@ export function quoteSale(state, { customerId = null, lines = [], paid: paidIn, 
   if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
   const udhaar = total - paid;
   if (udhaar > 0 && !customerId) throw new LedgerError('udhaar_needs_customer');
+  if (tendered != null && (!Number.isInteger(tendered) || tendered <= 0)) throw new LedgerError('bad_tendered', tendered);
   const split = upiPaid > 0;
   return {
     type: 'sale', customerId, lines: priced, subtotal, ...(discount > 0 ? { discount } : {}), total, paid, udhaar,
-    ...((split || (via === 'upi' && paid > 0)) ? { via: 'upi' } : via === 'card' && paid > 0 ? { via: 'card' } : {}), ...(split ? { upiPaid } : {}),
+    ...((split || (via === 'upi' && paid > 0)) ? { via: 'upi' } : via === 'card' && paid > 0 ? { via: 'card' } : via === 'unknown' && paid > 0 ? { via: 'unknown' } : {}), ...(split ? { upiPaid } : {}),
+    ...(tendered != null && paid > 0 ? { tendered, change: Math.max(tendered - paid, 0) } : {}),
   };
 }
 
@@ -312,12 +317,20 @@ export function lowStock(state) {
 }
 
 // How much to order to get back to twice the reorder level.
+// Items a customer asked for that had run out ("not given", see shortages) are on the list too.
 export function reorderList(state) {
-  return lowStock(state).map(({ item, q }) => ({
+  const list = lowStock(state).map(({ item, q }) => ({
     item,
     q,
     order: Math.max(item.reorderAt * 2 * Q - q, Q),
   }));
+  const levels = stockLevels(state);
+  for (const s of shortages(state)) {
+    if (!s.item || list.some((x) => x.item.id === s.itemId)) continue;
+    const q = levels.get(s.itemId) || 0;
+    list.push({ item: s.item, q, order: Math.max(s.item.reorderAt * 2 * Q - q, Q), shortage: true });
+  }
+  return list;
 }
 
 export function isSameDay(iso, now) {
@@ -328,7 +341,7 @@ export function isSameDay(iso, now) {
 // "Today's sales" is the value of goods sold today (after any discount), paid or on udhaar.
 // Returns are their own number: they never reduce sales. A cash refund lowers cash.
 export function dayStats(state, now = new Date()) {
-  const stats = { sales: 0, cash: 0, upi: 0, card: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0 };
+  const stats = { sales: 0, cash: 0, upi: 0, card: 0, newUdhaar: 0, saleCount: 0, paymentCount: 0, returns: 0, returnCount: 0, discounts: 0, unknown: 0 };
   for (const e of activeEntries(state)) {
     if (!isSameDay(e.at, now)) continue;
     if (e.type === 'sale') {
@@ -336,8 +349,10 @@ export function dayStats(state, now = new Date()) {
       const upi = upiOf(e);
       stats.upi += upi;
       const card = e.via === 'card' ? e.paid : 0;
+      const unknown = e.via === 'unknown' ? e.paid : 0; // how it was paid is not chosen yet
       stats.card += card;
-      stats.cash += e.paid - upi - card;
+      stats.unknown += unknown;
+      stats.cash += e.paid - upi - card - unknown;
       stats.newUdhaar += e.udhaar;
       stats.discounts += e.discount || 0;
       stats.saleCount += 1;
@@ -355,10 +370,30 @@ export function dayStats(state, now = new Date()) {
   return stats;
 }
 
-export function topItems(state, now = new Date()) {
+// The time a period covers, as [from, to) in milliseconds: 'today', 'yesterday', 'week' (the last
+// 7 days with today) or 'month' (this calendar month so far).
+export function periodBounds(period = 'today', now = new Date()) {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
+  const day = (n) => new Date(y, m, d + n).getTime();
+  if (period === 'yesterday') return [day(-1), day(0)];
+  if (period === 'week') return [day(-6), day(1)];
+  if (period === 'month') return [new Date(y, m, 1).getTime(), day(1)];
+  return [day(0), day(1)];
+}
+
+export function inPeriod(iso, period, now = new Date()) {
+  const [from, to] = periodBounds(period, now);
+  const t = new Date(iso).getTime();
+  return t >= from && t < to;
+}
+
+// What sold best in a period (default today), by money.
+export function topItems(state, now = new Date(), period = 'today') {
   const byItem = new Map();
   for (const e of activeEntries(state)) {
-    if (e.type !== 'sale' || !isSameDay(e.at, now)) continue;
+    if (e.type !== 'sale' || !inPeriod(e.at, period, now)) continue;
     for (const l of e.lines) byItem.set(l.itemId, (byItem.get(l.itemId) || 0) + l.amount);
   }
   return [...byItem.entries()]
@@ -373,6 +408,114 @@ export function topDebtors(state) {
     .sort((a, b) => b.paise - a.paise);
 }
 
+// ---------- udhaar age, limits, shortages, recount ----------
+
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+// Whole calendar days from an entry's time to now (0 = today).
+export const daysSince = (iso, now = new Date()) => Math.max(0, Math.round((dayStart(now) - dayStart(new Date(iso))) / 86_400_000));
+
+// Days since the oldest udhaar that is still unpaid, or null when the customer owes nothing.
+// Payments (and udhaar-refunded returns) pay the oldest udhaar first: first in, first out.
+export function udhaarAge(state, customerId, now = new Date()) {
+  const adds = [];
+  let paidOff = 0;
+  activeEntries(state).forEach((e, index) => {
+    if (e.customerId !== customerId) return;
+    if (e.type === 'opening_balance') adds.push({ at: e.at, amount: e.amount, index });
+    else if (e.type === 'sale' && e.udhaar > 0) adds.push({ at: e.at, amount: e.udhaar, index });
+    else if (e.type === 'payment') paidOff += e.amount;
+    else if (e.type === 'return' && e.refund === 'udhaar') paidOff += e.amount;
+  });
+  adds.sort((a, b) => new Date(a.at) - new Date(b.at) || a.index - b.index);
+  for (const a of adds) {
+    if (paidOff >= a.amount) { paidOff -= a.amount; continue; }
+    return daysSince(a.at, now);
+  }
+  return null;
+}
+
+// Everyone who owes, the longest-waiting first: [{ customer, paise, days }].
+export function debtorsByAge(state, now = new Date()) {
+  return topDebtors(state)
+    .map((d) => ({ ...d, days: udhaarAge(state, d.customer.id, now) ?? 0 }))
+    .sort((a, b) => b.days - a.days || b.paise - a.paise);
+}
+
+// New udhaar given in a period (goods on credit, and udhaar said by voice): { amount, count }.
+export function udhaarGiven(state, period = 'today', now = new Date()) {
+  let amount = 0;
+  let count = 0;
+  for (const e of activeEntries(state)) {
+    if (!inPeriod(e.at, period, now)) continue;
+    const given = e.type === 'sale' ? e.udhaar : e.type === 'opening_balance' && e.added ? e.amount : 0;
+    if (given > 0) { amount += given; count += 1; }
+  }
+  return { amount, count };
+}
+
+// A credit limit for a customer ("Ramesh ki limit 500 rakho"): the newest one counts. null = no limit.
+export const quoteLimit = (state, { customerId, amount }) => {
+  if (!findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
+  if (!Number.isInteger(amount) || amount <= 0) throw new LedgerError('bad_amount', amount);
+  return { type: 'limit', customerId, amount };
+};
+
+export function limitOf(state, customerId) {
+  let limit = null;
+  for (const e of activeEntries(state)) if (e.type === 'limit' && e.customerId === customerId) limit = e.amount;
+  return limit;
+}
+
+// "Not given": something a customer asked for that had run out. It moves no money and no stock.
+export function quoteShortage(state, { itemIds, customerId = null }) {
+  const ids = [...new Set(itemIds || [])];
+  if (!ids.length) throw new LedgerError('no_items');
+  for (const id of ids) if (!findItem(state, id)) throw new LedgerError('unknown_item', id);
+  if (customerId && !findCustomer(state, customerId)) throw new LedgerError('unknown_customer', customerId);
+  return { type: 'shortage', itemIds: ids, customerId: customerId || null };
+}
+
+// Items asked for that ran out, the most recent first: [{ itemId, item, at, customerId, entryId, times }].
+// An item drops off once new stock of it arrives after the last time it was asked for.
+export function shortages(state) {
+  const active = activeEntries(state);
+  const byItem = new Map();
+  active.forEach((e, index) => {
+    if (e.type !== 'shortage') return;
+    for (const itemId of e.itemIds) {
+      byItem.set(itemId, { itemId, item: findItem(state, itemId), at: e.at, customerId: e.customerId || null, entryId: e.id, times: (byItem.get(itemId)?.times || 0) + 1, index });
+    }
+  });
+  return [...byItem.values()]
+    .filter((s) => !active.some((e, index) => index > s.index && e.type === 'stock_in' && e.lines.some((l) => l.itemId === s.itemId)))
+    .sort((a, b) => b.index - a.index)
+    .map(({ index, ...rest }) => rest);
+}
+
+// Items whose stock went below zero: more was sold than the app has on record, so the shelf
+// needs counting. [{ item, q }], the most below zero first.
+export function needsRecount(state) {
+  const levels = stockLevels(state);
+  return state.items
+    .filter((i) => levels.get(i.id) < 0)
+    .map((i) => ({ item: i, q: levels.get(i.id) }))
+    .sort((a, b) => a.q - b.q);
+}
+
+// A sale saved without a payment word (via 'unknown') gets its way chosen later: 'cash', 'upi'
+// or 'udhaar' (needs a customer). It is a correction: the old entry stays visible.
+export function setHowPaid(state, entryId, mode, { customerId = null, now = new Date(), heard = '' } = {}) {
+  const e = findEntry(state, entryId);
+  if (!e || e.type !== 'sale' || isReversed(state, entryId)) throw new LedgerError('cannot_change', entryId);
+  if (e.via !== 'unknown') throw new LedgerError('not_unknown', entryId);
+  if (!['cash', 'upi', 'udhaar'].includes(mode)) throw new LedgerError('bad_mode', mode);
+  const who = customerId ?? e.customerId ?? null;
+  if (who && !findCustomer(state, who)) throw new LedgerError('unknown_customer', who);
+  if (mode === 'udhaar' && !who) throw new LedgerError('udhaar_needs_customer');
+  const draft = quoteSaleAt({ ...e, customerId: who }, mode === 'udhaar' ? 0 : e.total);
+  return correct(state, entryId, mode === 'upi' ? { ...draft, via: 'upi' } : draft, { now, heard });
+}
+
 // Entries shown to the shopkeeper: no opening entries and no bare reversals,
 // but reversed entries stay visible (struck through) so nothing silently disappears.
 export function visibleEntries(state, { customerId = null, limit = Infinity } = {}) {
@@ -380,7 +523,7 @@ export function visibleEntries(state, { customerId = null, limit = Infinity } = 
   const list = [];
   for (let i = state.entries.length - 1; i >= 0 && list.length < limit; i -= 1) {
     const e = state.entries[i];
-    if (e.type === 'reversal' || (e.type.startsWith('opening') && !e.added)) continue;
+    if (e.type === 'reversal' || e.type === 'upi_link' || (e.type.startsWith('opening') && !e.added)) continue;
     if (customerId && e.customerId !== customerId) continue;
     list.push({ entry: e, reversed: reversed.has(e.id) });
   }
@@ -398,4 +541,11 @@ export function lastCorrectable(state, { customerId = null } = {}) {
     if (['sale', 'payment', 'return', 'stock_in', 'opening_balance'].includes(e.type) && !reversed.has(e.id) && (e.type !== 'opening_balance' || e.added)) return e;
   }
   return null;
+}
+
+// Has this item ever been counted or delivered? An item with no stock record at all (just added, or the
+// shop never entered its stock) has nothing to warn about when it is sold.
+export function hasStockRecord(state, itemId) {
+  return activeEntries(state).some((e) => (e.type === 'opening_stock' || e.type === 'stock_adjust') ? e.itemId === itemId
+    : e.type === 'stock_in' && e.lines.some((l) => l.itemId === itemId));
 }

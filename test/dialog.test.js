@@ -107,14 +107,14 @@ test('stock questions are answered aloud and open the Stock tab', () => {
 
 test('who owes money: the exact Marathi sentence gets a Marathi list, no card', () => {
   const t = talk(['किती ग्राहक पैसे द्यायचे बाकी आहेत नाव संगीताचे'], fresh(), 'mr');
-  assert.equal(t.said[0], '6 ग्राहकांचे पैसे बाकी आहेत: सुरेश जैन 800, रमेश यादव 500, सुनीता देशमुख 350, अनिल शिंदे 301, रमेश गुप्ता 120, मीना जोशी 40. एकूण 2,111.');
+  assert.equal(t.said[0], '6 ग्राहकांचे पैसे बाकी आहेत: सुरेश जैन 800 (9 दिवस), मीना जोशी 40 (8 दिवस), सुनीता देशमुख 350 (7 दिवस), रमेश यादव 500 (6 दिवस), रमेश गुप्ता 120 (5 दिवस), अनिल शिंदे 301 (4 दिवस). एकूण 2,111.');
   assert.equal(t.pending, null);
   assert.deepEqual(t.last.show, { view: 'customers' });
 });
 
 test('who owes money in English', () => {
   const t = talk(['Who owes money?'], fresh(), 'en');
-  assert.match(t.said[0], /^6 customers owe money: Suresh Jain ₹800, Ramesh Yadav ₹500/);
+  assert.match(t.said[0], /^6 customers owe money: Suresh Jain ₹800 \(9d\), Meena Joshi ₹40 \(8d\), Sunita Deshmukh ₹350 \(7d\)/);
   assert.match(t.said[0], /Total ₹2,111\.$/);
 });
 
@@ -205,11 +205,12 @@ test('Marathi and English replies use names in their own script', () => {
   assert.equal(talk(['How much does Sunita owe?'], fresh(), 'en').said[0], 'Sunita Deshmukh owes ₹350.');
 });
 
-test('"Ek kilo" asks which item; no customer means a cash sale', () => {
+test('"Ek kilo" asks which item; no customer and no way of paying said: the way is left to choose later', () => {
   const t = talk(['Ek kilo', 'cheeni', 'haan']);
   assert.equal(t.said[0], 'कौन सा सामान?');
   assert.match(t.said[1], /चीनी 1 किलो/);
-  assert.match(t.said[1], /नकद/);
+  assert.match(t.said[1], /पैसे कैसे दिए, बाद में चुन सकते हैं/);
+  assert.doesNotMatch(t.said[1], /नकद/);
   assert.equal(stock(t.state, 'cheeni'), 39);
 });
 

@@ -14,7 +14,7 @@ export const V = {
     search: 'नाम या सामान खोजें', searchPeople: 'ग्राहक खोजें', searchGoods: 'सामान खोजें', entries: (n) => `${n} एंट्री`, none: 'इसमें कोई एंट्री नहीं',
     sum: { sales: 'बिक्री', cash: 'नकद मिला', upi: 'UPI मिला', upiStuck: 'UPI अटका', udhaar: 'उधार दिया', paid: 'जमा मिला' },
     col: { when: 'समय', who: 'ग्राहक', what: 'क्या', total: 'कुल', paid: 'मिले', udhaar: 'उधार', upi: 'UPI', said: 'बोला गया' },
-    kind: { sale: 'बिक्री', return: 'वापसी', payment: 'जमा', opening_balance: 'उधार जोड़ा', stock_in: 'माल आया', stock_adjust: 'गिनती', upi_in: 'UPI आया', bank_check: 'बैंक चेक' },
+    kind: { sale: 'बिक्री', return: 'वापसी', payment: 'जमा', opening_balance: 'उधार जोड़ा', stock_in: 'माल आया', stock_adjust: 'गिनती', upi_in: 'UPI आया', bank_check: 'बैंक चेक', limit: 'उधार लिमिट', shortage: 'नहीं दिया' },
     cash: 'नकद ग्राहक', reversed: 'हटाई गई', dayTotal: 'दिन की बिक्री',
     people: { name: 'नाम', area: 'इलाका', phone: 'फ़ोन', balance: 'बाकी', last: 'आखिरी एंट्री', count: 'एंट्री', total: 'कुल उधार', pick: 'किसी ग्राहक को चुनिए, उनका पूरा हिसाब यहाँ दिखेगा', advance: 'जमा ज़्यादा', clear: 'कुछ बाकी नहीं' },
     goods: { item: 'सामान', left: 'बचा', price: 'बेचने का दाम', buy: 'खरीद', margin: 'मुनाफ़ा', reorder: 'कम माना जाए', expiry: 'एक्सपायरी', low: 'कम', expired: 'खत्म' },
@@ -26,7 +26,7 @@ export const V = {
     search: 'नाव किंवा माल शोधा', searchPeople: 'ग्राहक शोधा', searchGoods: 'माल शोधा', entries: (n) => `${n} नोंदी`, none: 'यात एकही नोंद नाही',
     sum: { sales: 'विक्री', cash: 'रोख मिळाले', upi: 'UPI मिळाले', upiStuck: 'UPI अडकले', udhaar: 'उधारी दिली', paid: 'जमा मिळाले' },
     col: { when: 'वेळ', who: 'ग्राहक', what: 'काय', total: 'एकूण', paid: 'मिळाले', udhaar: 'उधारी', upi: 'UPI', said: 'बोललेले' },
-    kind: { sale: 'विक्री', return: 'परत', payment: 'जमा', opening_balance: 'उधारी जोडली', stock_in: 'माल आला', stock_adjust: 'मोजणी', upi_in: 'UPI आले', bank_check: 'बँक तपासणी' },
+    kind: { sale: 'विक्री', return: 'परत', payment: 'जमा', opening_balance: 'उधारी जोडली', stock_in: 'माल आला', stock_adjust: 'मोजणी', upi_in: 'UPI आले', bank_check: 'बँक तपासणी', limit: 'उधारी मर्यादा', shortage: 'दिले नाही' },
     cash: 'रोख ग्राहक', reversed: 'काढली', dayTotal: 'दिवसाची विक्री',
     people: { name: 'नाव', area: 'भाग', phone: 'फोन', balance: 'बाकी', last: 'शेवटची नोंद', count: 'नोंदी', total: 'एकूण उधारी', pick: 'एखादा ग्राहक निवडा, त्यांचा पूर्ण हिशोब इथे दिसेल', advance: 'जास्त जमा', clear: 'काही बाकी नाही' },
     goods: { item: 'माल', left: 'उरलेला', price: 'विक्री किंमत', buy: 'खरेदी', margin: 'नफा', reorder: 'कमी मानावा', expiry: 'मुदत', low: 'कमी', expired: 'संपली' },
@@ -38,7 +38,7 @@ export const V = {
     search: 'Search a name or item', searchPeople: 'Search customers', searchGoods: 'Search items', entries: (n) => `${n} entries`, none: 'No entries here',
     sum: { sales: 'Sales', cash: 'Cash received', upi: 'UPI received', upiStuck: 'UPI pending', udhaar: 'Udhaar given', paid: 'Payments received' },
     col: { when: 'Time', who: 'Customer', what: 'What', total: 'Total', paid: 'Paid', udhaar: 'Udhaar', upi: 'UPI', said: 'What was said' },
-    kind: { sale: 'Sale', return: 'Return', payment: 'Payment', opening_balance: 'Udhaar added', stock_in: 'Stock in', stock_adjust: 'Count', upi_in: 'UPI in', bank_check: 'Bank check' },
+    kind: { sale: 'Sale', return: 'Return', payment: 'Payment', opening_balance: 'Udhaar added', stock_in: 'Stock in', stock_adjust: 'Count', upi_in: 'UPI in', bank_check: 'Bank check', limit: 'Credit limit', shortage: 'Not given' },
     cash: 'Walk-in', reversed: 'Removed', dayTotal: 'Sales that day',
     people: { name: 'Name', area: 'Area', phone: 'Phone', balance: 'Owes', last: 'Last entry', count: 'Entries', total: 'Total udhaar', pick: 'Pick a customer to see their whole account here', advance: 'Paid ahead', clear: 'Owes nothing' },
     goods: { item: 'Item', left: 'In stock', price: 'Selling price', buy: 'Bought at', margin: 'Margin', reorder: 'Low below', expiry: 'Expiry', low: 'Low', expired: 'Expired' },
@@ -81,6 +81,8 @@ function rowHtml(s, x, truth, lang, u, { compact = false } = {}) {
   let what = goodsOf(s, e, lang);
   if (e.type === 'stock_adjust') { const it = L.findItem(s, e.itemId); what = it ? `${itemName(it, lang)} ${qty(e.counted, it.unit, lang)}` : ''; }
   if (e.type === 'upi_in') what = [e.app, e.payer].filter(Boolean).join(', ');
+  if (e.type === 'limit') what = rupee(e.amount); // a credit limit moves no money: shown with no amount columns
+  if (e.type === 'shortage') what = e.itemIds.map((id) => itemName(L.findItem(s, id), lang)).join(', ');
   const kindTag = `<span class="tag k-${e.type}">${esc(u.kind[e.type] || e.type)}</span>`;
   const total = e.type === 'sale' ? e.total : e.type === 'return' ? -e.amount : e.type === 'payment' || e.type === 'opening_balance' || e.type === 'upi_in' ? e.amount : e.type === 'stock_in' ? e.cost || 0 : 0;
   const udhaar = e.type === 'sale' ? e.udhaar : e.type === 'opening_balance' ? e.amount : 0;
@@ -88,7 +90,7 @@ function rowHtml(s, x, truth, lang, u, { compact = false } = {}) {
   const unseen = st && (st.status === 'waiting' || st.status === 'missing');
   const paid = e.type === 'sale' ? e.paid : e.type === 'payment' ? e.amount : 0;
   const paidCell = unseen ? '<span class="dash">—</span>' : paid ? rupee(paid) : '';
-  const upi = st ? `<span class="tag ${st.status}">${{ confirmed: '✔', double: '✔✔', waiting: '⏳', missing: '✖' }[st.status]}</span>`
+  const upi = st ? `<span class="tag ${st.status === 'undecided' ? 'waiting' : st.status}">${{ confirmed: '✔', double: '✔✔', waiting: '⏳', missing: '✖', undecided: '?' }[st.status]}</span>`
     : e.type === 'upi_in' && truth.unmatched.some((m) => m.id === e.id) ? '<span class="tag waiting">?</span>'
     : e.via === 'card' ? `<span class="tag">${esc(lang === 'en' ? 'Card' : 'कार्ड')}</span>` : '';
   const removed = x.reversed ? ` <span class="tag">${esc(u.reversed)}</span>` : '';
@@ -133,7 +135,7 @@ export function khataView(s, truth, lang, f, now = new Date()) {
     if (reversed) continue;
     const st = truth.rows.get(e.id);
     const upiPart = (amount) => { if (st && (st.status === 'waiting' || st.status === 'missing')) sum.upiStuck += amount; else sum.upi += amount; };
-    if (e.type === 'sale') { sum.sales += e.total; sum.udhaar += e.udhaar; const upi = L.upiOf(e); if (upi) upiPart(upi); sum.cash += e.paid - upi - (e.via === 'card' ? e.paid : 0); }
+    if (e.type === 'sale') { sum.sales += e.total; sum.udhaar += e.udhaar; const settled = e.via === 'unknown' && st?.status && st.status !== 'undecided' ? e.paid : 0; const upi = L.upiOf(e) + settled; if (upi) upiPart(upi); sum.cash += e.paid - upi - (e.via === 'card' ? e.paid : 0); }
     if (e.type === 'return') { sum.sales -= e.amount; if (e.refund === 'cash') sum.cash -= e.amount; else sum.udhaar -= e.amount; }
     if (e.type === 'payment') { sum.paid += e.amount; if (e.via === 'upi') upiPart(e.amount); else if (e.via !== 'card') sum.cash += e.amount; }
     if (e.type === 'opening_balance') sum.udhaar += e.amount;
