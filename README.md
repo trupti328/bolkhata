@@ -1,6 +1,6 @@
 # BolKhata (बोलखाता)
 
-A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in Hindi, Marathi, English or a mix, the app reads back what it understood, and saves only after they say "haan".
+A voice-first ledger for kirana shops (sales, udhaar, payments, stock) that also checks that UPI money really arrived. The shopkeeper speaks in Hindi, Marathi, English or a mix, the app reads back what it understood, and saves only after they say "haan". Soundbox lines, payment-app alerts and bank SMS are matched to each sale: ✔ received, ⏳ waiting, ✖ missing (moved to the customer's udhaar on "haan").
 
 > "Ramesh ne do kilo cheeni aur ek tel ka packet liya, 300 diye, baaki udhaar likho."
 >
@@ -10,7 +10,18 @@ A voice-first udhaar and sales ledger for kirana shops. The shopkeeper speaks in
 >
 > **BolKhata:** "लिख दिया। रमेश गुप्ता का 160 रुपये बाकी है।"
 
-**Try it live: https://trupti328.github.io/bolkhata/** (Chrome on Android or desktop; allow the microphone)
+**Try it live: https://bolkhata-blond.vercel.app** (Chrome; allow the microphone). On a phone it opens the voice app; on a laptop it opens the full khata, and **🎤 बोलकर लिखें** at the top opens the voice app there too (or add `?app` to the address).
+
+**Android app:** open the live link on an Android phone and tap the download icon in the header (`/bolkhata.apk`). It is built on every merge to main.
+
+**How it fits together:**
+- speech becomes text on the phone (Chrome's on-device recognition, or Android's in the app);
+- a hands-free filter keeps khata talk and drops shop chatter (`public/lib/listen-filter.js`);
+- our rule parser reads the sentence (`public/lib/parser.js`), the dialog asks for what is missing and reads it back (`public/lib/dialog.js`);
+- an append-only ledger in paise keeps balances and stock (`public/lib/ledger.js`);
+- payment truth matches soundbox, alert and SMS arrivals to sales (`public/lib/reconcile.js`, `payments.js`);
+- an AI (Gemini, then Groq, then OpenRouter, keys on the server in `api/`) reads only the sentences the rules could not, and never does the maths;
+- the khata syncs through the owner's own Google Drive.
 
 To keep it on the phone like an app: on Android, tap **📲** in the header (or Chrome menu → *Install app*); on iPhone, open it in Safari and tap Share → *Add to Home Screen*. It then opens full screen with its own icon, and works offline once opened.
 
@@ -135,17 +146,15 @@ test/                  ledger, parser and conversation tests
 node --test
 ```
 
-228 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं), whole conversations (two Rameshes, corrections, cancelling), payment checking (bank SMS, payment alerts, soundbox lines, matching), the AI fallback's checks, and `test/offscript.test.js`: sentences mentors tried off-script that once saved wrong money.
+More than 1,000 tests cover the ledger maths, the parser (each test sentence in Latin and in Devanagari, plus spoken Marathi forms such as पाचशे and विकलं), whole conversations (two Rameshes, corrections, cancelling), payment checking (bank SMS, payment alerts, soundbox lines, matching), the AI fallback's checks, and `test/offscript.test.js`: sentences mentors tried off-script that once saved wrong money.
 
 ## Privacy
 
-Shop data (customers, balances, entries) stays in the browser on the device; there is no server database. Speech recognition is done by the browser's speech service. WhatsApp reminders open WhatsApp with a message ready to send, and the shopkeeper chooses whether to send it.
+Shop data (customers, balances, entries) stays on the device and, if the owner turns it on, in their own Google Drive; there is no server database. No audio is stored or sent: speech becomes text on the phone. When online, the written sentence of a new entry may be checked by the AI; Settings → सुनना → "कुछ भी फ़ोन से बाहर न जाए" turns that off too. WhatsApp reminders open WhatsApp with a message ready to send, and the shopkeeper chooses whether to send it.
 
 ## Known limits
 
-- Voice input needs Chrome or Edge and an internet connection. Offline, the app still opens (once it has been opened with internet one time) and typed entries work, but spoken entries cannot be saved for later.
+- On-device listening needs Chrome 139 or newer (or the Android app) and a one-time language-pack download; Hindi and English packs exist, Marathi is heard with the Hindi pack. Other browsers can listen online after the owner allows it.
 - Many phones have no Marathi voice, so Marathi replies are read with a Hindi voice.
 - Items must be in the list (add new ones in the सामान tab). Unknown items are named and never guessed.
-- One shop on one device. There is no sync between phones yet.
-- Returns and discounts are not recorded by voice yet; the app says so instead of guessing.
 - The sample bank SMS and payment-alert wordings in the tests are written by us; real ones are being added.

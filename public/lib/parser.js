@@ -91,7 +91,7 @@ const UNITS = keyMap([
   ['piece', ['piece', 'pieces', 'pis', 'pcs', 'nag']], ['dozen', ['dozen', 'darjan', 'dajan', 'dazan']],
 ]);
 
-const MONEY = keySet(['rupaye', 'rupay', 'rupye', 'rupae', 'rupya', 'rupaya', 'rupees', 'rupee', 'rs', 'rupe', 'rupaiya', 'rupaiye', 'rupaye']);
+const MONEY = keySet(['rupayanchi', 'rupayancha', 'rupayanche', 'rupayanna', 'रुपयांची', 'रुपयांचा', 'रुपयांचे', 'rupaye', 'rupay', 'rupye', 'rupae', 'rupya', 'rupaya', 'rupees', 'rupee', 'rs', 'rupe', 'rupaiya', 'rupaiye', 'rupaye']);
 const PAID = keySet(['diye', 'diya', 'die', 'di', 'dile', 'dila', 'dili', 'dilet', 'mile', 'mila', 'mili', 'jama', 'chuka', 'chukaya', 'chukaye', 'chukaye',
   'bhare', 'bhara', 'bharle', 'bharla', 'paid', 'पेड', 'pay', 'gave', 'given', 'chukavle', 'chukvle']);
 // English payment words, as Chrome's Hindi recognition writes them in Devanagari (कैश, यूपीआई,
@@ -138,6 +138,8 @@ const PROFIT = keySet(['profit', 'munafa', 'munaafa', 'fayda', 'faayda', 'nafa',
 const RETURN = keySet(['wapas', 'vapas', 'waapas', 'vaapas', 'wapis', 'vapis', 'return', 'returned', 'returns', 'lautaya', 'lautai', 'lautaye', 'parat', 'parta', 'रिटर्न']);
 const DISCOUNT = keySet(['discount', 'chhoot', 'chhut', 'chut', 'choot', 'concession', 'डिस्काउंट', 'soot', 'suut', 'sut', 'सूट']);
 const LESS = keySet(['kam', 'kami', 'कमी', 'less']);
+const OUT_OF = keySet(['mein', 'me', 'main', 'se', 'madhun', 'madhe', 'out', 'of']);
+const CAME_IN = keySet(['aa', 'aaya', 'aaye', 'aayi', 'aagaya', 'aala', 'aale', 'diye', 'diya', 'mila', 'mile', 'jama', 'paid', 'came', 'dile']);
 const INSTEAD = keySet(['instead', 'aivaji', 'ऐवजी', 'badle', 'badley', 'बदले', 'jagah', 'जगह']);
 // "20 rupaye chhod diye": a discount only with an amount ("chhodo" alone means "leave it").
 const LET_GO = keySet(['chhod', 'chod', 'chhoda', 'choda', 'chhode', 'chode', 'chhodi', 'chodi', 'सोडले', 'sodle', 'sodla']);
@@ -455,7 +457,10 @@ function tag(tokens, lex) {
   const spans = [];
 
   for (let i = 0; i < tokens.length;) {
-    const n = readNumber(tokens, i);
+    // "de do, sau rupaye diye": "do" after "de"/"likh"/"kar" is the verb, so it never joins the
+    // next number word into "do sau" (200). On its own it is still read below as maybe "two".
+    const verbDo = tokens[i].key === phoneticKey('do') && VERB_BEFORE_DO.has(tokens[i - 1]?.key);
+    const n = verbDo ? readNumber(tokens.slice(0, i + 1), i) : readNumber(tokens, i);
     if (n) {
       spans.push(n);
       for (let j = n.start; j < n.end; j += 1) tags[j] = { type: 'num', span: n };
@@ -1141,6 +1146,18 @@ export function parseUtterance(text, state) {
   const canYou = /\bcan you\b|\bwhat do you do\b/i.test(text);
   if (!hasItems && !result.customer && !anyMoney.length && (has(HELLO) || canYou || (has(QUESTION) && has(CAN_DO)))) return { ...result, intent: 'help' };
 
+  // "Suresh ka 1000 mein se 300 aa gaya": part of what was owed came in. The money paid is the
+  // second number, never the first (that is the old balance, not new udhaar).
+  if (!hasItems && result.customer) {
+    const nums = tags.map((t, i) => (t?.type === 'num' && t.span.start === i ? t.span : null)).filter(Boolean);
+    for (let k = 0; k + 1 < nums.length; k += 1) {
+      const between = tokens.slice(nums[k].end, nums[k + 1].start).map((t) => t.key).filter((key) => !MONEY.has(key));
+      const outOf = between.length && between.every((key) => OUT_OF.has(key)) && between.some((key) => key === phoneticKey('se') || key === phoneticKey('madhun'));
+      const came = tokens.slice(nums[k + 1].end, nums[k + 1].end + 3).some((t) => CAME_IN.has(t.key));
+      if (outOf && came) return { ...result, intent: 'payment', amount: Math.round(nums[k + 1].value * 100) };
+    }
+  }
+
   // 1. Fix the last entry: "pichla galat hai, teen kilo tha" / "last wala cancel karo".
   const lastPeriod = tokens.some((t, i) => CORRECTION.has(t.key) && TIME_SPAN.has(tokens[i + 1]?.key));
   // "...make it 3 kg instead of 2", "2 ki jagah 3": a replacement of the last entry, never a new sale.
@@ -1150,6 +1167,9 @@ export function parseUtterance(text, state) {
     // The old number in "instead of 2" / "2 ki jagah" is what was wrong: never the new value.
     // English "instead of 2" has the old number after; "2 ki jagah", "2 ऐवजी", "2 ke badle" before.
     tokens.forEach((t, i) => {
+      const nums = tags.filter((x, k) => x?.type === 'num' && x.span.start === k).length;
+      if (nums >= 2 && t.key === phoneticKey('not') && tags[i + 1]?.type === 'num') consumed.add(tags[i + 1].span);
+      if (nums >= 2 && NEG.has(t.key) && t.key !== phoneticKey('not') && tags[i - 1]?.type === 'num') consumed.add(tags[i - 1].span);
       if (!INSTEAD.has(t.key)) return;
       const after = t.key === phoneticKey('instead');
       for (const k of after ? [i + 1, i + 2] : [i - 1, i - 2]) {
