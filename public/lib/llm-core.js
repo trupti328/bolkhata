@@ -6,8 +6,9 @@
 
 export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const GROQ_API = 'https://api.groq.com/openai/v1/chat/completions';
-// Google's alias for its current Flash model (fixed names like gemini-2.5-flash get retired).
-export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+// Google's alias for its current Flash-Lite model: fast enough for a live card (the full Flash
+// thinks for over 8 s); fixed names like gemini-2.5-flash get retired.
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b';
 export const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
 // Free models are often busy (HTTP 429): OpenRouter tries the next one in the list itself.
