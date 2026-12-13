@@ -909,6 +909,7 @@ async function sayAloud(text, lang) {
   if (app.muted || !canSpeak() || !text) {
     app.status = 'idle';
     renderDock();
+    autoResume();
     return;
   }
   app.lastSaid = text;
