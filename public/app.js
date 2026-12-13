@@ -13,7 +13,7 @@ import { parseSoundbox } from './lib/soundbox.js';
 import { parsePaymentAlert } from './lib/alerts.js';
 import { parseBankSms } from './lib/sms.js';
 import { mergeKhata, remoteIsBehind, newIdTag } from './lib/sync.js';
-import { driveAvailable, getToken, readKhata, writeKhata, signOut } from './drive.js';
+import { driveAvailable, getToken, readKhata, writeKhata, signOut, needsPerson, hasNativeSignIn } from './drive.js';
 import { transliterate, hasDevanagari, tidyName } from './lib/text.js';
 import { money, rupee, qty, itemName, personName, placeName, timeOf, dayOf, UNIT_LABEL, dateOf, daysUntil } from './lib/format.js';
 import { replies } from './lib/replies.js';
@@ -166,11 +166,15 @@ function scheduleSync(delay = 1500) {
   syncTimer = setTimeout(() => syncNow(), delay);
 }
 
-async function syncNow({ interactive = false } = {}) {
+// quiet: a background try after "connect again" appeared; it shows nothing unless it works.
+async function syncNow({ interactive = false, quiet = false } = {}) {
   if (!app.drive.linked || syncing) return syncing;
+  const before = app.drive.status;
   syncing = (async () => {
-    app.drive.status = 'syncing';
-    renderDriveRow();
+    if (!quiet) {
+      app.drive.status = 'syncing';
+      renderDriveRow();
+    }
     try {
       await getToken({ interactive });
       const remote = await readKhata();
@@ -186,7 +190,8 @@ async function syncNow({ interactive = false } = {}) {
       app.drive.last = new Date();
     } catch (err) {
       console.warn('Drive sync:', err.message);
-      app.drive.status = /signed_out|sign_in|popup|interaction|no_client_id/.test(err.message) ? 'signin' : 'error';
+      // Only a real "Google needs you" asks for a tap; a hiccup stays 'error' and the next sync retries.
+      app.drive.status = quiet ? before : needsPerson(err) ? 'signin' : 'error';
     } finally {
       syncing = null;
       renderDriveRow();
@@ -252,8 +257,20 @@ function renderDriveRow() {
   renderHeader();
 }
 
-setInterval(() => { if (app.drive.linked && !document.hidden && app.drive.status !== 'signin') syncNow(); }, 15_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+// In the app Google's sign-in is silent once the shopkeeper has said yes, so a "connect again"
+// that came from a hiccup can heal itself: try quietly, at most once a minute.
+let lastQuiet = 0;
+function healQuietly() {
+  if (!app.drive.linked || app.drive.status !== 'signin' || !hasNativeSignIn() || Date.now() - lastQuiet < 60_000) return;
+  lastQuiet = Date.now();
+  syncNow({ quiet: true });
+}
+setInterval(() => {
+  if (!app.drive.linked || document.hidden) return;
+  if (app.drive.status === 'signin') healQuietly();
+  else syncNow();
+}, 15_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { scheduleSync(300); healQuietly(); } });
 if (app.drive.linked) scheduleSync(500); // on opening: fetch what other devices added
 
 
