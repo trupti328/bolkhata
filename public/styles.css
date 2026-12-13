@@ -438,6 +438,15 @@ body[data-view="settings"] .dock { display: none; }
 .how-paid { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--wait); }
 .how-paid button { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--ink); }
 .change-due { margin: 4px 0 8px; padding: 8px 10px; border-radius: 10px; background: #ecfdf5; color: var(--in); font-weight: 600; }
+.icon-btn { position: relative; }
+.dot-count { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--out); color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
+.inbox-item { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.inbox-item.unread { background: #fffbeb; }
+.inbox-item .row { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
+.inbox-item p { margin: 4px 0; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.seg button { flex: 1 1 auto; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink); }
+.seg button[aria-checked="true"] { border-color: var(--ink); font-weight: 600; }
 .offer-btns { display: flex; gap: 8px; margin: 6px 0; }
 .stock-att { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .stock-att h3 { margin: 4px 0; font-size: 13px; color: var(--muted); }

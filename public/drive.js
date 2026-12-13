@@ -27,7 +27,7 @@ const NATIVE_TOKEN_SECONDS = 5 * 60;
 // Does this failure need a person to tap "connect again"? Only when Google really wants one:
 // the account or permission is missing, or a popup was closed. A hiccup (the phone's sign-in
 // service busy, no network at that moment) is not one: the next sync just tries again.
-export const needsPerson = (err) => /signed_out|sign_in_needed|popup|interaction|no_client_id/.test(String(err?.message ?? err));
+export const needsPerson = (err) => /signed_out|sign_in_needed|popup|interaction|no_client_id|access_denied|consent|invalid_grant|unauthorized|insufficient|drive_403/.test(String(err?.message ?? err));
 
 let token = null; // { value, expires }
 try {

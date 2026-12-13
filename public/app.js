@@ -26,7 +26,7 @@ import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
 import { startTour } from './tour.js';
-import { APK_URL, androidBrowser, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
+import { APK_URL, androidBrowser, newerApk, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
 
 const STORE = 'bolkhata.v1';
 const fresh = freshness(); // which entries are new since the last draw
@@ -105,6 +105,10 @@ const app = {
   // English listener turned Hindi into words like "Rome" (30 Nov).
   lang: langMode !== 'auto' ? langMode : LANGS.includes(storedLang) ? storedLang : 'hi',
   muted: recall('bolkhata.muted') === '1',
+  // How the app answers: 'voice' says each reply; 'inbox' keeps replies in the inbox and reads
+  // them together on one tap; 'silent' only keeps them (no voice at all).
+  replyMode: recall('bolkhata.replyMode') || 'voice',
+  inbox: (() => { try { return JSON.parse(localStorage.getItem('bolkhata.inbox') || '[]'); } catch { return []; } })(),
   // The app's own reader goes first; the AI only gets sentences it could not read.
   aiFirst: false,
   openEntry: null, // the ledger line tapped open
@@ -304,6 +308,7 @@ const ICON = {
   sound: svg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
   edit: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   muted: svg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5m0-5-5 5"/>'),
+  bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
 };
 
@@ -314,9 +319,18 @@ function renderHeader() {
   $('offline').hidden = navigator.onLine;
   $('offline').textContent = u.offline;
   const mute = $('mute');
-  mute.innerHTML = app.muted ? ICON.muted : ICON.sound;
-  mute.setAttribute('aria-pressed', String(app.muted));
-  mute.title = app.muted ? u.unmute : u.mute;
+  if (app.replyMode === 'voice') {
+    mute.dataset.action = 'toggle-sound';
+    mute.innerHTML = app.muted ? ICON.muted : ICON.sound;
+    mute.setAttribute('aria-pressed', String(app.muted));
+    mute.title = app.muted ? u.unmute : u.mute;
+  } else {
+    const unread = app.inbox.filter((x) => !x.read).length;
+    mute.dataset.action = 'open-inbox';
+    mute.removeAttribute('aria-pressed');
+    mute.innerHTML = `${ICON.bell}${unread ? `<span class="dot-count">${unread}</span>` : ''}`;
+    mute.title = u.inbox;
+  }
   mute.setAttribute('aria-label', mute.title);
   const gear = $('settingsBtn');
   gear.setAttribute('aria-label', u.settings);
@@ -552,7 +566,7 @@ function settingsView() {
       <p class="set-hint">${esc(u.upiIdHint)}</p>
       <div class="set-actions"><button type="button" class="set-btn" data-action="shop-save">${esc(u.saveShort)}</button></div></div></section>
     <section class="set-group"><h3>${esc(u.sListen)}</h3>${listenSettingsHtml()}</section>
-    <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="toggle-sound" role="switch" aria-checked="${!app.muted}"><span>${esc(u.sSpeak)}</span><i class="switch" aria-hidden="true"></i></button></div>
+    <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card"><p class="set-label">${esc(u.replyHow)}</p><div class="seg" role="radiogroup" aria-label="${esc(u.replyHow)}">${['voice', 'inbox', 'silent'].map((m) => `<button type="button" role="radio" aria-checked="${app.replyMode === m}" data-action="reply-mode" data-mode="${m}">${esc(u.replyModes[m])}</button>`).join('')}</div><p class="set-hint">${esc(u.replyHints[app.replyMode])}</p></div>
       ${voiceSettingsHtml()}</section>
     <section class="set-group"><h3>${esc(u.installTitle)}</h3><div class="set-card">${androidBrowser() ? `<div class="set-actions" style="margin-top:0"><a class="set-btn primary" href="${APK_URL}">${esc(u.apkDownload)}</a></div><p class="set-hint">${esc(u.apkHint)}</p>` : ''}${standalone() ? `<p class="drive-state on"><i></i>${esc(u.installed)}</p>`
       : `${installOffer ? `<div class="set-actions" style="margin-top:0"><button type="button" class="set-btn primary" data-action="install">${esc(u.install)}</button></div>` : ''}<p class="set-hint">${esc(u.installHow)}</p>`}</div></section>
@@ -703,9 +717,10 @@ function versionText(u) {
 function renderView() {
   app.truth = reconcile(app.state);
   const added = fresh.see(app.state.entries.map((e) => e.id));
-  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView, settings: settingsView };
+  const views = { home: homeView, customers: customersView, stock: stockView, today: todayView, settings: settingsView, inbox: inboxView };
   // Pinned at the top of every screen: a newer version to load, and the red "not saved" bar.
-  const update = app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '';
+  const update = (app.updateReady ? `<button type="button" class="update-bar" data-action="reload">${esc(t().updateReady)}</button>` : '')
+    + (app.newApk ? `<a class="update-bar" href="${APK_URL}">${esc(t().newApk)}</a>` : '');
   const warning = app.unsaved ? `<div class="save-warning" role="alert">${esc(notSavedText())}</div>` : '';
   const bars = update + warning;
   $('view').innerHTML = (bars ? `<div class="top-bars">${bars}</div>` : '') + views[app.view]();
@@ -978,6 +993,7 @@ function applyOutcome(out, { follow = true } = {}) {
   if (out.notUnderstood && !app.pending) app.view = 'home';
   // "लिख दिया" would be untrue if the khata could not be written: say so instead.
   if (changed && !persist() && out.saved) app.reply = notSavedText(out.lang || app.lang);
+  app.lastSavedId = out.saved ? out.state.entries.at(-1)?.id : null;
   if (out.show && !out.saved) {
     app.view = out.show.view;
     if (out.show.customerId) app.openCustomer = out.show.customerId;
@@ -991,6 +1007,13 @@ function applyOutcome(out, { follow = true } = {}) {
 }
 
 async function sayAloud(text, lang) {
+  if (text && app.replyMode !== 'voice' && !app.pending && !app.udhaarOffer && !app.arrivalOffer) {
+    keepReply(text, lang);
+    app.status = 'idle';
+    renderDock();
+    autoResume();
+    return;
+  }
   if (app.muted || !canSpeak() || !text) {
     app.status = 'idle';
     renderDock();
@@ -1005,6 +1028,56 @@ async function sayAloud(text, lang) {
   app.status = 'idle';
   renderDock();
   autoResume();
+}
+
+// ---------- the inbox: replies kept instead of spoken ----------
+function saveInbox() {
+  app.inbox = app.inbox.slice(-60);
+  try { localStorage.setItem('bolkhata.inbox', JSON.stringify(app.inbox)); } catch { /* full: kept for this visit */ }
+}
+
+function keepReply(text, lang) {
+  const last = app.inbox.at(-1);
+  if (last && last.text === text && Date.now() - last.at < 5000) return; // the same reply twice
+  app.inbox.push({ id: `r${Date.now().toString(36)}`, text, lang, at: Date.now(), entryId: app.lastSavedId || null, heard: app.heard || '', read: false });
+  app.lastSavedId = null;
+  saveInbox();
+  renderHeader();
+  if (document.hidden) notify(NOTE.reply, t().inbox, text).catch(() => {});
+}
+
+// "Read them all": unread replies, oldest first, in one go.
+async function readInbox() {
+  const todo = app.inbox.filter((x) => !x.read);
+  todo.forEach((x) => { x.read = true; });
+  saveInbox();
+  renderHeader();
+  if (app.view === 'inbox') renderView();
+  if (!canSpeak() || !todo.length) return;
+  if (app.listening) stopListening();
+  app.status = 'speaking';
+  renderDock();
+  for (const x of todo) await speak(x.text, x.lang || app.lang);
+  app.status = 'idle';
+  renderDock();
+  autoResume();
+}
+
+function inboxView() {
+  const u = t();
+  const items = [...app.inbox];
+  const unread = items.filter((x) => !x.read).length;
+  const rows = items.map((x) => {
+    const e = x.entryId ? L.findEntry(app.state, x.entryId) : null;
+    const canEdit = e && EDITABLE.has(e.type) && !L.isReversed(app.state, e.id);
+    return `<article class="inbox-item${x.read ? '' : ' unread'}">
+      <div class="row"><time>${esc(timeOf(new Date(x.at).toISOString(), app.lang))}</time>${canEdit ? `<button type="button" class="set-btn" data-action="inbox-edit" data-entry="${e.id}">${esc(u.changeEntry)}</button>` : ''}</div>
+      <p>${esc(x.text)}</p>${x.heard ? `<div class="heard">“${esc(x.heard)}”</div>` : ''}
+    </article>`;
+  }).join('');
+  return `<h2>${esc(u.inbox)}</h2>
+    <div class="set-actions">${app.replyMode === 'inbox' && unread ? `<button type="button" class="set-btn primary" data-action="inbox-read">${esc(u.readAll(unread))}</button>` : ''}${items.length ? `<button type="button" class="set-btn" data-action="inbox-clear">${esc(u.clearInbox)}</button>` : ''}</div>
+    <div class="list">${rows || `<p class="empty">${esc(u.inboxEmpty)}</p>`}</div>`;
 }
 
 // Chrome gives up to three guesses. With nothing in progress, use the first
@@ -1685,6 +1758,16 @@ document.addEventListener('click', (event) => {
     remember('bolkhata.aiFirst', app.aiFirst ? '1' : '0');
     renderView();
   }
+  else if (action === 'reply-mode') {
+    app.replyMode = el.dataset.mode;
+    remember('bolkhata.replyMode', app.replyMode);
+    if (app.replyMode !== 'voice') stopSpeaking();
+    renderHeader();
+    renderView();
+  } else if (action === 'open-inbox') { app.view = 'inbox'; render(); }
+  else if (action === 'inbox-read') readInbox();
+  else if (action === 'inbox-clear') { app.inbox = []; saveInbox(); renderHeader(); renderView(); }
+  else if (action === 'inbox-edit') { app.view = 'home'; editEntry(el.dataset.entry); render(); }
   else if (action === 'toggle-sound') {
     app.muted = !app.muted;
     remember('bolkhata.muted', app.muted ? '1' : '0');
@@ -1907,6 +1990,8 @@ $('mic').addEventListener('click', () => {
 // The Android app downloads the on-device language on first open, so it is ready by the first sentence.
 if (isNative() && privateListening()) for (const l of new Set(['hi', app.lang])) speechStatus(l).then((st) => { app.speech[l] = st; if (st === 'downloadable') installSpeech(l); });
 if (app.autoListen) autoResume(1200);
+// The Android app itself changed (not just its screens): offer the new APK once a day.
+if (isNative()) setTimeout(() => newerApk().then((n) => { if (n) { app.newApk = n; renderView(); } }), 4000);
 
 $('install').addEventListener('click', () => {
   if (androidBrowser()) { location.href = APK_URL; return; } // the Android app (APK)
