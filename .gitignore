@@ -8,3 +8,5 @@ docs/finale/
 
 .vercel
 .env*
+public/bolkhata.apk
+public/apk.json

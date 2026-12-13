@@ -68,3 +68,12 @@ jobs:
           gh release create "apk-${APK_BUILD}" bolkhata.apk --repo "$GITHUB_REPOSITORY" --latest \
             --title "BolKhata Android, build ${APK_BUILD}" \
             --notes "Built from ${GITHUB_SHA::7}. Download: https://bolkhata-blond.vercel.app/bolkhata.apk"
+      # Vercel copies the APK into the site at deploy time (scripts/fetch-apk.mjs). This deploy
+      # started before the APK existed, so ask Vercel for one more (optional secret: a Vercel
+      # deploy hook URL for main).
+      - name: Put it on the site
+        if: steps.key.outputs.ok == 'true'
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null && echo "Vercel redeploy asked"; else echo "No VERCEL_DEPLOY_HOOK: the APK reaches the site on the next deploy"; fi

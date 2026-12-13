@@ -13,10 +13,23 @@ import { SITE } from './site-config.js';
 
 export { SITE };
 const plugins = () => globalThis.Capacitor?.Plugins || {};
-export const isNative = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
+// Inside the Android app: Capacitor says so, or the page is the app's own (https://localhost),
+// or the app's bridge is there, or Android's WebView marks its user agent with "wv".
+export const isNative = () => Boolean(globalThis.Capacitor?.isNativePlatform?.()
+  || (typeof location !== 'undefined' && location.hostname === 'localhost' && location.protocol === 'https:')
+  || globalThis.BolKhataNative
+  || (typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent)));
 // The Android app (APK), from the repository's latest GitHub release.
 export const APK_URL = `${SITE_BASE()}bolkhata.apk`;
 function SITE_BASE() { try { return SITE || new URL('./', location.href).href; } catch { return SITE; } }
+
+// Which Android app build this site has (apk.json, written at deploy; 0 = none yet).
+export async function siteApkBuild() {
+  try {
+    const res = await fetch(`${SITE_BASE()}apk.json`, { cache: 'no-store' });
+    return res.ok ? Number((await res.json()).build) || 0 : 0;
+  } catch { return 0; }
+}
 
 // In the Android app: is there a newer APK than the one installed? Only needed when the app's
 // Android part changed (new plugins, on-device speech); the screens update by themselves.
@@ -25,10 +38,8 @@ export async function newerApk() {
   if (!isNative()) return null;
   try {
     const mine = Number(String((await plugins().CapacitorUpdater?.getBuiltinVersion?.())?.version || '').split('.')[2] || 0);
-    const res = await fetch('https://api.github.com/repos/trupti328/bolkhata/releases/latest', { cache: 'no-store' });
-    if (!res.ok) return null;
-    const latest = Number(String((await res.json()).tag_name || '').replace('apk-', '')) || 0;
-    return latest > mine ? latest : null;
+    const latest = await siteApkBuild();
+    return mine && latest > mine ? latest : null;
   } catch { return null; }
 }
 // An Android phone's browser (not the app itself): offer the APK, which hears on the phone and reads UPI alerts.

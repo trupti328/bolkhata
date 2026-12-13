@@ -1,13 +1,34 @@
 {
   "framework": null,
   "installCommand": "npm ci --prefix android-app --omit=dev --ignore-scripts --no-audit --no-fund",
-  "buildCommand": "node scripts/stamp-version.mjs && node scripts/app-bundle.mjs",
+  "buildCommand": "node scripts/stamp-version.mjs && node scripts/app-bundle.mjs && node scripts/fetch-apk.mjs",
   "outputDirectory": "public",
-  "redirects": [
+  "headers": [
     {
       "source": "/bolkhata.apk",
-      "destination": "https://github.com/trupti328/bolkhata/releases/latest/download/bolkhata.apk",
-      "permanent": false
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"bolkhata.apk\""
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/apk.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ]
 }

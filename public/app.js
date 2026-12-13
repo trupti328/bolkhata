@@ -26,7 +26,7 @@ import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
 import { startTour } from './tour.js';
-import { APK_URL, androidBrowser, newerApk, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
+import { APK_URL, androidBrowser, newerApk, siteApkBuild, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
 
 const STORE = 'bolkhata.v1';
 const fresh = freshness(); // which entries are new since the last draw
@@ -341,7 +341,8 @@ function renderHeader() {
   $('settingsDot').hidden = !backupOff;
   if (backupOff) gear.title = `${u.settings}: ${u.backupOff}`;
   const install = $('install');
-  install.hidden = !androidBrowser() && (!installOffer || standalone());
+  // An Android phone's browser gets the APK, but only once this site has one to give.
+  install.hidden = androidBrowser() ? !app.apkBuild : (!installOffer || standalone());
   install.title = u.install;
   install.setAttribute('aria-label', u.install);
   const big = $('bigScreen');
@@ -568,7 +569,7 @@ function settingsView() {
     <section class="set-group"><h3>${esc(u.sListen)}</h3>${listenSettingsHtml()}</section>
     <section class="set-group"><h3>${esc(u.sVoice)}</h3><div class="set-card"><p class="set-label">${esc(u.replyHow)}</p><div class="seg" role="radiogroup" aria-label="${esc(u.replyHow)}">${['voice', 'inbox', 'silent'].map((m) => `<button type="button" role="radio" aria-checked="${app.replyMode === m}" data-action="reply-mode" data-mode="${m}">${esc(u.replyModes[m])}</button>`).join('')}</div><p class="set-hint">${esc(u.replyHints[app.replyMode])}</p></div>
       ${voiceSettingsHtml()}</section>
-    <section class="set-group"><h3>${esc(u.installTitle)}</h3><div class="set-card">${androidBrowser() ? `<div class="set-actions" style="margin-top:0"><a class="set-btn primary" href="${APK_URL}">${esc(u.apkDownload)}</a></div><p class="set-hint">${esc(u.apkHint)}</p>` : ''}${standalone() ? `<p class="drive-state on"><i></i>${esc(u.installed)}</p>`
+    <section class="set-group"><h3>${esc(u.installTitle)}</h3><div class="set-card">${androidBrowser() && app.apkBuild ? `<div class="set-actions" style="margin-top:0"><a class="set-btn primary" href="${APK_URL}">${esc(u.apkDownload)}</a></div><p class="set-hint">${esc(u.apkHint)}</p>` : ''}${standalone() ? `<p class="drive-state on"><i></i>${esc(u.installed)}</p>`
       : `${installOffer ? `<div class="set-actions" style="margin-top:0"><button type="button" class="set-btn primary" data-action="install">${esc(u.install)}</button></div>` : ''}<p class="set-hint">${esc(u.installHow)}</p>`}</div></section>
     ${canNotify() ? `<section class="set-group"><h3>${esc(u.noteTitle)}</h3><div class="set-card rows"><button type="button" class="set-row" data-action="notes" role="switch" aria-checked="${notesOn()}"><span>${esc(u.noteSwitch)}<small>${esc(canRemind() ? u.noteHintApp : u.noteHintWeb)}</small></span><i class="switch" aria-hidden="true"></i></button></div></section>` : ''}
     <section class="set-group"><h3>${esc(u.version)}</h3><div class="set-card">${app.updateInfo
@@ -1991,10 +1992,11 @@ $('mic').addEventListener('click', () => {
 if (isNative() && privateListening()) for (const l of new Set(['hi', app.lang])) speechStatus(l).then((st) => { app.speech[l] = st; if (st === 'downloadable') installSpeech(l); });
 if (app.autoListen) autoResume(1200);
 // The Android app itself changed (not just its screens): offer the new APK once a day.
+if (androidBrowser()) siteApkBuild().then((n) => { app.apkBuild = n; renderHeader(); if (app.view === 'settings') renderView(); });
 if (isNative()) setTimeout(() => newerApk().then((n) => { if (n) { app.newApk = n; renderView(); } }), 4000);
 
 $('install').addEventListener('click', () => {
-  if (androidBrowser()) { location.href = APK_URL; return; } // the Android app (APK)
+  if (androidBrowser() && app.apkBuild) { location.href = APK_URL; return; } // the Android app (APK), from this site
   if (!installOffer) return;
   const offer = installOffer;
   installOffer = null;
