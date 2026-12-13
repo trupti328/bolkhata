@@ -24,9 +24,9 @@ import { MODES, LANGS, followSpeech } from './lib/lang.js';
 import { readSaved } from './lib/storage.js';
 import { findCommonItem } from './lib/catalog.js';
 import { VERSION } from './version.js';
-import { buildDigest, dayFromKey } from './lib/digest.js';
-import { runNightly, untold, markTold, emptyNightly } from './lib/nightly.js';
-import { DIGEST_TEXT, alertText, pctText, nightNote, weekdayOf } from './lib/digest-text.js';
+import { buildDigest, series, PERIOD_COMPARE } from './lib/digest.js';
+import { runNightly, untold, markTold, emptyNightly, clearAlert, isCleared } from './lib/nightly.js';
+import { DIGEST_TEXT, DASH_TEXT, alertText, alertFigure, nightNote, weekdayOf } from './lib/digest-text.js';
 import { countUp, freshness, swap, reduced } from './lib/motion.js';
 import { startTour } from './tour.js';
 import { APK_URL, androidBrowser, newerApk, siteApkBuild, SITE, startedOk, newerVersion, applyUpdate, isNative, notesOn, setNotes, canNotify, canRemind, notify, remindTonight, NOTE } from './lib/updates.js';
@@ -734,28 +734,91 @@ function stockAttentionHtml() {
   </section>`;
 }
 
-// Today's report on the Today tab: alerts first (they need a decision), then today against other
-// days, weeks and months, then the reports the nightly batch kept.
-function digestHtml(now) {
+// The Today tab's dashboard, made to be read at a glance:
+//   1. a switch: today / 7 days / month / year
+//   2. one big number (sales) and a plain sentence against the period before ("₹537 more than yesterday")
+//   3. alert cards: a short title, the money involved, the full sentence, and ✓ to clear it once handled
+//   4. four small tiles: cash in, UPI in, udhaar given, udhaar paid back
+//   5. a bar chart of the days (or months); tap a bar to read that day
+const LOCALE = { hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN' };
+const dateBit = (ms, opts) => new Date(ms).toLocaleDateString(LOCALE[app.lang] || 'en-IN', { ...opts, numberingSystem: 'latn' });
+
+function dashboardHtml(now) {
   const s = app.state;
   const T = DIGEST_TEXT[app.lang] || DIGEST_TEXT.en;
+  const D = DASH_TEXT[app.lang] || DASH_TEXT.en;
+  const period = app.dashPeriod || 'day';
   const d = buildDigest(s, { day: now, now });
+  const c = d.compare[PERIOD_COMPARE[period]];
   const wd = weekdayOf(now, app.lang);
-  const c = d.compare;
-  const cmp = [[T.cmp.yesterday, c.yesterday.sales], [T.cmp.lastWeekday(wd), c.lastWeekday.sales], [T.cmp.week, c.week.sales], [T.cmp.month, c.month.sales], [T.cmp.year, c.year.sales]];
-  const dir = (pct) => (pct > 0 ? 'up' : pct < 0 ? 'down' : '');
-  const cmpRow = ([label, x]) => `<div class="cmp-row"><span class="cmp-label">${esc(label)}</span><b>${rupee(x.now)}</b><span class="cmp-before">${rupee(x.before)}</span><span class="cmp-pct ${dir(x.pct)}">${esc(pctText(x.pct).trim())}</span></div>`;
-  const alertRow = (a) => `<div class="alert-row ${a.level}"><span>${esc(alertText(a, s, app.lang))}</span><time>${esc(timeOf(a.at, app.lang))}</time></div>`;
-  const past = (app.nightly?.reports || []).slice(0, 7).map((r) => `<div class="cmp-row"><span class="cmp-label">${esc(dayOf(dayFromKey(r.day), app.lang))}</span><b>${rupee(r.sales)}</b><span class="cmp-before">${esc(T.bills(r.bills))}</span><span class="cmp-pct ${r.counts.high + r.counts.warn ? 'down' : dir(r.vsYesterday)}">${esc(r.counts.high + r.counts.warn ? T.alerts(r.counts.high + r.counts.warn) : pctText(r.vsYesterday).trim())}</span></div>`).join('');
-  return `<section class="digest" aria-label="${esc(T.alertsTitle)}">
-      <h3>${esc(T.alertsTitle)}${d.alerts.length ? ` · ${d.alerts.length}` : ''}</h3>
-      ${d.alerts.length ? d.alerts.map(alertRow).join('') : `<p class="digest-ok">${esc(T.noAlerts)}</p>`}
-    </section>
-    <section class="digest">
-      <h3>${esc(T.compareTitle)}${d.usual != null ? ` · <span class="cmp-usual">${esc(T.usual(wd, rupee(d.usual)))}</span>` : ''}</h3>
-      ${cmp.map(cmpRow).join('')}
-    </section>
-    ${past ? `<details class="digest"><summary>${esc(T.pastTitle)}</summary>${past}</details>` : ''}`;
+
+  // "₹537 more than yesterday": money, not a percentage; nothing made up when there is no "before".
+  const vsLine = (x, vs, quiet = false) => {
+    if (!x.now && !x.before) return '';
+    const dir = !x.before ? '' : x.diff > 0 ? 'up' : x.diff < 0 ? 'down' : '';
+    const text = !x.before ? D.none : x.diff > 0 ? D.more(vs, rupee(x.diff)) : x.diff < 0 ? D.less(vs, rupee(-x.diff)) : D.same(vs);
+    const arrow = dir === 'up' ? '▲' : dir === 'down' ? '▼' : '';
+    return `<p class="dash-vs ${dir}${quiet ? ' quiet' : ''}">${arrow ? `<span class="dash-arrow" aria-hidden="true">${arrow}</span>` : ''}${esc(text)}</p>`;
+  };
+
+  const tabs = `<div class="dash-tabs" role="tablist">${Object.entries(D.periods).map(([k, label]) =>
+    `<button type="button" role="tab" aria-selected="${k === period}" data-action="dash-period" data-period="${k}">${esc(label)}</button>`).join('')}</div>`;
+
+  const hero = `<section class="dash-hero">
+      <span class="dash-label">${esc(D.sales[period])} · ${esc(T.bills(c.bills.now))}</span>
+      <b class="dash-figure" data-count="dash-${period}" data-value="${c.sales.now}">${rupee(c.sales.now)}</b>
+      ${vsLine(c.sales, D.vs[period])}
+      ${period === 'day' ? vsLine(d.compare.lastWeekday.sales, D.weekdayVs(wd), true) : ''}
+      ${period === 'day' && d.usual != null ? `<p class="dash-vs quiet">${esc(T.usual(wd, rupee(d.usual)))}</p>` : ''}
+    </section>`;
+
+  // Alerts are today's, whatever the period: they need a decision now.
+  const live = d.alerts.filter((a) => !isCleared(app.nightly, a.id));
+  const icon = { high: '!', warn: '!', info: 'i' };
+  const card = (a) => `<article class="alert-card ${a.level}">
+      <span class="alert-icon" aria-hidden="true">${icon[a.level]}</span>
+      <div class="alert-body">
+        <div class="alert-head"><b>${esc(D.title[a.kind] || a.kind)}</b><span class="alert-amt">${rupee(alertFigure(a))}</span></div>
+        <p>${esc(alertText(a, s, app.lang))}</p>
+        <div class="alert-foot"><time>${esc(timeOf(a.at, app.lang))}</time><button type="button" class="alert-ok" data-action="alert-ok" data-id="${esc(a.id)}">✓ ${esc(D.ok)}</button></div>
+      </div>
+    </article>`;
+  const loud = live.filter((a) => a.level !== 'info');
+  const soft = live.filter((a) => a.level === 'info');
+  const alerts = live.length
+    ? `<section class="dash-alerts" aria-label="${esc(T.alertsTitle)}">
+        <h3>${esc(T.alertsTitle)} · ${live.length}</h3>
+        ${loud.map(card).join('')}
+        ${soft.length ? (loud.length ? `<details class="dash-more"><summary>${esc(D.small(soft.length))}</summary>${soft.map(card).join('')}</details>` : soft.map(card).join('')) : ''}
+      </section>`
+    : `<p class="dash-ok">✓ ${esc(T.noAlerts.replace(/\s*✔$/, ''))}</p>`;
+
+  const tile = (key, label, value) => `<div class="dash-tile"><span>${esc(label)}</span><b data-count="dt-${period}-${key}" data-value="${value}">${rupee(value)}</b></div>`;
+  const tiles = `<div class="dash-tiles">${tile('cash', D.tiles.cash, c.cash.now)}${tile('upi', D.tiles.upi, c.upi.now)}${tile('given', D.tiles.given, c.udhaar.now)}${tile('back', D.tiles.collected, c.collected.now)}</div>`;
+
+  // The chart: one colour; the bar being read is dark, the rest light; a dashed line for the average.
+  const bars = series(s, period, now);
+  // The average counts from the first day (or month) with a sale: months before the shop used the
+  // app would drag it down. Whole rupees; no line with a single bar to compare.
+  const first = bars.findIndex((b) => b.sales > 0);
+  const done = first < 0 ? [] : bars.slice(first).filter((b) => !b.future);
+  const max = Math.max(1, ...bars.map((b) => b.sales));
+  const avg = done.length > 1 ? Math.round(done.reduce((sum, b) => sum + b.sales, 0) / done.length / 100) * 100 : 0;
+  const pick = bars.find((b) => b.key === app.dashPick) || bars.find((b) => b.current) || bars[bars.length - 1];
+  const xLabel = (b, i) => (period === 'year' ? dateBit(b.from, { month: 'short' })
+    : period === 'month' ? (i === 0 || (i + 1) % 7 === 0 || b.current ? String(i + 1) : '')
+      : dateBit(b.from, { weekday: 'short' }));
+  const when = (b) => (period === 'year' ? dateBit(b.from, { month: 'long', year: 'numeric' }) : dateBit(b.from, { weekday: 'short', day: 'numeric', month: 'short' }));
+  const chart = `<section class="dash-chart">
+      <h3>${esc(D.chart[period])}</h3>
+      <div class="bars bars-${period}">
+        ${avg ? `<div class="bar-avg" style="--at:${(avg / max).toFixed(3)}"><span>${esc(D.avg(rupee(avg)))}</span></div>` : ''}
+        ${bars.map((b, i) => `<button type="button" class="bar${b.key === pick.key ? ' picked' : ''}${b.future ? ' future' : ''}" data-action="dash-pick" data-key="${b.key}" aria-label="${esc(D.tip(when(b), rupee(b.sales), b.bills))}"${b.future ? ' disabled' : ''}><span class="bar-plot"><span class="bar-fill" style="height:${b.sales ? Math.max(2, (b.sales / max) * 100).toFixed(1) : 0}%"></span></span><span class="bar-x">${esc(xLabel(b, i))}</span></button>`).join('')}
+      </div>
+      <p class="bar-tip">${esc(D.tip(when(pick), rupee(pick.sales), pick.bills))}</p>
+    </section>`;
+
+  return `<div class="dash">${tabs}${hero}${alerts}${tiles}${chart}</div>`;
 }
 
 function todayView() {
@@ -764,12 +827,7 @@ function todayView() {
   const now = new Date();
   const day = L.dayStats(s, now);
   const list = L.visibleEntries(s).filter((v) => L.isSameDay(v.entry.at, now)).filter(notMatchedArrival);
-  return `<div class="stats">
-      <div class="stat"><span class="label">${u.todaySales}</span><span class="value" data-count="sales" data-value="${day.sales}">${rupee(day.sales)}</span></div>
-      <div class="stat green"><span class="label">${u.cashIn}</span><span class="value" data-count="cash" data-value="${day.cash}">${rupee(day.cash)}</span></div>
-      <div class="stat red"><span class="label">${u.newUdhaar}</span><span class="value" data-count="newUdhaar" data-value="${day.newUdhaar}">${rupee(day.newUdhaar)}</span></div>
-    </div>
-    ${digestHtml(now)}
+  return `${dashboardHtml(now)}
     <h2>${u.entriesToday} · ${day.saleCount} ${u.saleCount}, ${day.paymentCount} ${u.paymentCount}</h2>
     <div class="list">${list.map(entryHtml).join('') || emptyHtml()}</div>
     <p class="version" title="${esc(VERSION.commit)}">${versionText(u)}</p>`;
@@ -1844,7 +1902,10 @@ document.addEventListener('click', (event) => {
     renderHeader();
     renderView();
   } else if (action === 'open-inbox') { app.view = 'inbox'; render(); }
-  else if (action === 'open-alerts') { app.alertBar = null; app.view = 'today'; render(); }
+  else if (action === 'open-alerts') { app.alertBar = null; app.dashPeriod = 'day'; app.view = 'today'; render(); }
+  else if (action === 'dash-period') { app.dashPeriod = el.dataset.period; app.dashPick = null; renderView(); }
+  else if (action === 'dash-pick') { app.dashPick = el.dataset.key; renderView(); }
+  else if (action === 'alert-ok') { app.nightly = clearAlert(app.nightly, el.dataset.id); keepNightly(); app.alertBar = null; renderView(); }
   else if (action === 'inbox-read') readInbox();
   else if (action === 'inbox-clear') { app.inbox = []; saveInbox(); renderHeader(); renderView(); }
   else if (action === 'inbox-edit') { app.view = 'home'; editEntry(el.dataset.entry); render(); }

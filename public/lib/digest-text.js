@@ -129,3 +129,68 @@ export function nightNote(digest, state, lang = 'hi', day = new Date()) {
   if (loud.length > 2) lines.push(T.more(loud.length - 2));
   return { title: T.noteTitle(rupee(digest.stats.sales), pctText(c.yesterday.sales.pct)), body: lines.join('\n') };
 }
+
+// The Today tab's dashboard: the period switch, the big number's sentence, the tiles, the chart,
+// and a short title for each alert card (the long sentence above sits under it).
+export const DASH_TEXT = {
+  hi: {
+    periods: { day: 'आज', week: '7 दिन', month: 'महीना', year: 'साल' },
+    sales: { day: 'आज की बिक्री', week: '7 दिन की बिक्री', month: 'इस महीने की बिक्री', year: 'इस साल की बिक्री' },
+    vs: { day: 'कल से', week: 'पिछले 7 दिन से', month: 'पिछले महीने इन्हीं दिनों से', year: 'पिछले साल इन्हीं दिनों से' },
+    weekdayVs: (wd) => `पिछले ${wd} से`,
+    more: (vs, amt) => `${vs} ${amt} ज़्यादा`, less: (vs, amt) => `${vs} ${amt} कम`, same: (vs) => `${vs} कोई फ़र्क नहीं`,
+    none: 'तुलना के लिए पहले का हिसाब नहीं',
+    tiles: { cash: 'नकद आया', upi: 'UPI आया', given: 'उधार दिया', collected: 'उधार वापस आया' },
+    chart: { day: 'पिछले 7 दिन', week: 'पिछले 7 दिन', month: 'इस महीने, हर दिन', year: 'इस साल, हर महीना' },
+    avg: (amt) => `औसत ${amt}`, tip: (when, amt, bills) => `${when}: ${amt} · ${bills} बिल`,
+    ok: 'ठीक है', small: (n) => (n === 1 ? 'और 1 छोटी बात' : `और ${n} छोटी बातें`),
+    title: {
+      overpaid: 'बाकी से ज़्यादा दिए', big_change: 'बड़ा नोट, बड़े छुट्टे', upi_more: 'UPI ज़्यादा आया', upi_less: 'UPI कम आया',
+      upi_unknown: 'UPI आया, बिल नहीं', upi_missing: 'UPI बैंक में नहीं', upi_waiting: 'UPI अभी नहीं दिखा', upi_twice: 'दो बार पैसे दिए',
+      big_bill: 'बहुत बड़ा बिल', odd_rate: 'अलग रेट पर बिका', big_discount: 'बड़ी छूट', undone: 'पैसे वाली एंट्री हटाई',
+      over_limit: 'उधार लिमिट पार', cash_refund: 'नकद वापसी', late_entry: 'आधी रात की एंट्री', cost_jump: 'माल महँगा आया',
+      old_udhaar: 'उधार पुराना हो गया', slow_day: 'आज बिक्री कम',
+    },
+  },
+  mr: {
+    periods: { day: 'आज', week: '7 दिवस', month: 'महिना', year: 'वर्ष' },
+    sales: { day: 'आजची विक्री', week: '7 दिवसांची विक्री', month: 'या महिन्याची विक्री', year: 'या वर्षाची विक्री' },
+    vs: { day: 'कालपेक्षा', week: 'आधीच्या 7 दिवसांपेक्षा', month: 'मागच्या महिन्यात याच दिवसांपेक्षा', year: 'मागच्या वर्षी याच दिवसांपेक्षा' },
+    weekdayVs: (wd) => `मागच्या ${wd}पेक्षा`,
+    more: (vs, amt) => `${vs} ${amt} जास्त`, less: (vs, amt) => `${vs} ${amt} कमी`, same: (vs) => `${vs} फरक नाही`,
+    none: 'तुलनेसाठी आधीचा हिशोब नाही',
+    tiles: { cash: 'रोख आले', upi: 'UPI आले', given: 'उधारी दिली', collected: 'उधारी परत आली' },
+    chart: { day: 'मागचे 7 दिवस', week: 'मागचे 7 दिवस', month: 'या महिन्यात, रोज', year: 'या वर्षी, दर महिना' },
+    avg: (amt) => `सरासरी ${amt}`, tip: (when, amt, bills) => `${when}: ${amt} · ${bills} बिले`,
+    ok: 'ठीक आहे', small: (n) => (n === 1 ? 'आणखी 1 छोटी गोष्ट' : `आणखी ${n} छोट्या गोष्टी`),
+    title: {
+      overpaid: 'बाकीपेक्षा जास्त दिले', big_change: 'मोठी नोट, मोठे सुट्टे', upi_more: 'UPI जास्त आले', upi_less: 'UPI कमी आले',
+      upi_unknown: 'UPI आले, बिल नाही', upi_missing: 'UPI बँकेत नाही', upi_waiting: 'UPI अजून दिसले नाही', upi_twice: 'दोनदा पैसे दिले',
+      big_bill: 'खूप मोठे बिल', odd_rate: 'वेगळ्या दराने विकले', big_discount: 'मोठी सूट', undone: 'पैशांची नोंद काढली',
+      over_limit: 'उधारी मर्यादा पार', cash_refund: 'रोख परत', late_entry: 'मध्यरात्रीची नोंद', cost_jump: 'माल महाग आला',
+      old_udhaar: 'उधारी जुनी झाली', slow_day: 'आज विक्री कमी',
+    },
+  },
+  en: {
+    periods: { day: 'Today', week: '7 days', month: 'Month', year: 'Year' },
+    sales: { day: "Today's sales", week: 'Sales, last 7 days', month: 'Sales this month', year: 'Sales this year' },
+    vs: { day: 'yesterday', week: 'the 7 days before', month: 'the same days last month', year: 'the same days last year' },
+    weekdayVs: (wd) => `last ${wd}`,
+    more: (vs, amt) => `${amt} more than ${vs}`, less: (vs, amt) => `${amt} less than ${vs}`, same: (vs) => `Same as ${vs}`,
+    none: 'Nothing earlier to compare with',
+    tiles: { cash: 'Cash in', upi: 'UPI in', given: 'Udhaar given', collected: 'Udhaar paid back' },
+    chart: { day: 'Last 7 days', week: 'Last 7 days', month: 'This month, day by day', year: 'This year, month by month' },
+    avg: (amt) => `Average ${amt}`, tip: (when, amt, bills) => `${when}: ${amt} · ${bills} bills`,
+    ok: 'Done', small: (n) => (n === 1 ? '1 small thing' : `${n} small things`),
+    title: {
+      overpaid: 'Paid more than owed', big_change: 'Big note, big change', upi_more: 'UPI came in extra', upi_less: 'UPI came in short',
+      upi_unknown: 'UPI with no bill', upi_missing: 'UPI not in the bank', upi_waiting: 'UPI not seen yet', upi_twice: 'Paid twice',
+      big_bill: 'Unusually big bill', odd_rate: 'Sold at an odd rate', big_discount: 'Big discount', undone: 'Money entries undone',
+      over_limit: 'Over the udhaar limit', cash_refund: 'Cash refund', late_entry: 'Late-night entries', cost_jump: 'Stock cost went up',
+      old_udhaar: 'Udhaar getting old', slow_day: 'Slow day',
+    },
+  },
+};
+
+// The one number an alert card shows big: the extra or short money, the change given, else the amount.
+export const alertFigure = (a) => a.extra ?? a.diff ?? a.change ?? a.amount ?? 0;
