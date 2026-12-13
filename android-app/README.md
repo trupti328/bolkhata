@@ -45,13 +45,6 @@ The APK carries the website's files. New versions reach an installed app without
    (`capacitor.config.json`). If a new version fails to start, the plugin puts the last good one back.
 4. `@capacitor/local-notifications` shows the update notice and the 9 pm "आज का हिसाब" reminder.
 
-**One-time setup** (the APK must be built once with these plugins):
-
-```
-set the Vercel address in ../public/lib/site-config.js   (export const SITE = 'https://<project>.vercel.app/';)
-npm install
-npm run sync
-cd android && gradlew assembleDebug
-```
+**One-time setup:** build the APK once with these plugins. Step by step: [BUILD.md](BUILD.md).
 
 After that, every push to main that Vercel deploys reaches the installed app.
